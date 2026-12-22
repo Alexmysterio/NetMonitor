@@ -19,6 +19,7 @@
 - Descubrimiento `/31` y `/32`, paridad del agente remoto y recuperación de jobs RouterOS huérfanos.
 - Listados de incidencias/eventos/traps filtrados por permisos antes del límite, estado HTTP de Opsgenie/SMS, perfiles SNMP ausentes y redacción de secretos en canales.
 - Validación de ciclos de mapas, permisos de sondas en detalle/métricas y métricas de enlaces restringidas por dispositivo.
+- ICMP en el core no root: la imagen otorga `cap_net_raw` a `netmonitor-core` y `netmonitor-agent` para que los pings funcionen al ejecutarse como usuario `netmonitor`.
 
 ### Mejorado
 
