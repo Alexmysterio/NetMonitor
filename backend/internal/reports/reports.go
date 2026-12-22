@@ -401,7 +401,8 @@ func (s Service) Interfaces(ctx context.Context, from, to time.Time, mapID strin
 		WHERE ($3::uuid IS NULL OR ml.map_id=$3::uuid)
 		  AND ($4::uuid[] IS NULL OR ml.map_id = ANY($4::uuid[]))
 		  AND ($5::uuid[] IS NULL OR (
-		      EXISTS (
+		      (ml.master_device_id IS NULL OR ml.master_device_id = ANY($5::uuid[]))
+		      AND EXISTS (
 		          SELECT 1 FROM map_elements lime
 		          WHERE lime.id IN (ml.source_element_id, ml.target_element_id)
 		            AND lime.device_id = ANY($5::uuid[]))

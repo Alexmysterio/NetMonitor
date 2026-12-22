@@ -99,14 +99,9 @@ func (s *Server) updateDeviceType(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteDeviceType(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	var builtin bool
 	var name string
-	if err := s.pool.QueryRow(r.Context(), `SELECT name, is_builtin FROM device_types WHERE id=$1`, id).Scan(&name, &builtin); err != nil {
+	if err := s.pool.QueryRow(r.Context(), `SELECT name FROM device_types WHERE id=$1`, id).Scan(&name); err != nil {
 		writeError(w, http.StatusNotFound, "tipo no encontrado")
-		return
-	}
-	if builtin {
-		writeError(w, http.StatusConflict, "los tipos built-in no se pueden eliminar")
 		return
 	}
 	var used int

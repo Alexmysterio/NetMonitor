@@ -22,6 +22,10 @@ type secretRouterCredential struct {
 	id, password string
 }
 
+type secretDeviceCredential struct {
+	id, password string
+}
+
 type secretSetting struct {
 	key, value string
 }
@@ -51,6 +55,10 @@ func RotateSecrets(ctx context.Context, pool *pgxpool.Pool, oldKey, newKey strin
 	if err != nil {
 		return 0, err
 	}
+	deviceCreds, err := readDeviceCredentials(ctx, pool)
+	if err != nil {
+		return 0, err
+	}
 	settings, err := readWrappedSettings(ctx, pool)
 	if err != nil {
 		return 0, err
@@ -76,6 +84,11 @@ func RotateSecrets(ctx context.Context, pool *pgxpool.Pool, oldKey, newKey strin
 	for i := range routers {
 		if routers[i].password, err = secure.Encrypt(routers[i].password); err != nil {
 			return 0, fmt.Errorf("encrypt RouterOS credential %s: %w", routers[i].id, err)
+		}
+	}
+	for i := range deviceCreds {
+		if deviceCreds[i].password, err = secure.Encrypt(deviceCreds[i].password); err != nil {
+			return 0, fmt.Errorf("encrypt device credential %s: %w", deviceCreds[i].id, err)
 		}
 	}
 	for i := range settings {
@@ -109,6 +122,12 @@ func RotateSecrets(ctx context.Context, pool *pgxpool.Pool, oldKey, newKey strin
 	for _, r := range routers {
 		if _, err := tx.Exec(ctx, `UPDATE routeros_credentials SET password=$2 WHERE id=$1`, r.id, r.password); err != nil {
 			return 0, fmt.Errorf("rotate RouterOS credential %s: %w", r.id, err)
+		}
+		count++
+	}
+	for _, c := range deviceCreds {
+		if _, err := tx.Exec(ctx, `UPDATE device_credentials SET password=$2 WHERE id=$1`, c.id, c.password); err != nil {
+			return 0, fmt.Errorf("rotate device credential %s: %w", c.id, err)
 		}
 		count++
 	}
@@ -196,6 +215,26 @@ func readRouterCredentials(ctx context.Context, pool *pgxpool.Pool) ([]secretRou
 		}
 		if c.password, err = decryptSecret(c.password); err != nil {
 			return nil, fmt.Errorf("RouterOS credential %s: %w", c.id, err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func readDeviceCredentials(ctx context.Context, pool *pgxpool.Pool) ([]secretDeviceCredential, error) {
+	rows, err := pool.Query(ctx, `SELECT id, password FROM device_credentials`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []secretDeviceCredential
+	for rows.Next() {
+		var c secretDeviceCredential
+		if err := rows.Scan(&c.id, &c.password); err != nil {
+			return nil, err
+		}
+		if c.password, err = decryptSecret(c.password); err != nil {
+			return nil, fmt.Errorf("device credential %s: %w", c.id, err)
 		}
 		out = append(out, c)
 	}

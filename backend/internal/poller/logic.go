@@ -30,14 +30,14 @@ func (p *Poller) probeLogic(ctx context.Context, j job) (probeResult, error) {
 	if len(ids) == 0 && (scope == "map" || scope == "submap") {
 		mapID := strCfg(j.Config, "map_id")
 		if mapID == "" {
-			_ = p.pool.QueryRow(ctx, `SELECT map_id::text FROM map_elements WHERE device_id=$1 LIMIT 1`, j.DeviceID).Scan(&mapID)
+			_ = p.pool.QueryRow(ctx, `SELECT map_id::text FROM map_elements WHERE device_id=$1 ORDER BY created_at, map_id LIMIT 1`, j.DeviceID).Scan(&mapID)
 		}
 		if mapID != "" {
 			if scope == "submap" {
 				query = `
 					WITH RECURSIVE tree AS (
 						SELECT id FROM maps WHERE id=$1
-						UNION ALL
+						UNION
 						SELECT m.id FROM maps m JOIN tree t ON m.parent_map_id=t.id
 					)
 					SELECT COALESCE(pr.name,'servicio'), ds.status

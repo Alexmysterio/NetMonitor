@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"time"
+
+	"github.com/netmonitor/netmonitor/internal/auth"
+	"github.com/netmonitor/netmonitor/internal/reports"
 )
 
 type slaRow struct {
@@ -16,83 +18,30 @@ type slaRow struct {
 	Availability float64 `json:"availability_pct"`
 }
 
+// slaReport is kept for backwards compatibility. It delegates to the same
+// reports.Service used by /reports/devices so both endpoints calculate
+// availability and downtime identically.
 func (s *Server) slaReport(w http.ResponseWriter, r *http.Request) {
-	to := time.Now().UTC()
-	from := to.Add(-30 * 24 * time.Hour)
-	if v := r.URL.Query().Get("from"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			from = t
-		}
-	}
-	if v := r.URL.Query().Get("to"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			to = t
-		}
-	}
-	if !to.After(from) {
-		writeError(w, http.StatusBadRequest, "to debe ser posterior a from")
+	from, to, err := reports.ParseRange(r.URL.Query().Get("from"), r.URL.Query().Get("to"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	mapID := r.URL.Query().Get("map_id")
-	rows, err := s.pool.Query(r.Context(), `
-		SELECT DISTINCT d.id::text, d.name
-		FROM devices d
-		LEFT JOIN map_elements me ON me.device_id=d.id
-		WHERE ($1 = '' OR me.map_id=$1::uuid)
-		ORDER BY d.name
-	`, mapID)
+	user, _ := auth.UserFrom(r.Context())
+	rows, err := s.reportServiceFor(r.Context(), user).Devices(r.Context(), from, to, r.URL.Query().Get("map_id"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	type dev struct{ id, name string }
-	var devices []dev
-	for rows.Next() {
-		var d dev
-		if rows.Scan(&d.id, &d.name) == nil {
-			devices = append(devices, d)
-		}
+	out := make([]slaRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, slaRow{
+			DeviceID: row.DeviceID, DeviceName: row.DeviceName, Incidents: row.Incidents,
+			Downtime: row.DowntimeSec, Availability: row.AvailabilityPct,
+		})
 	}
-	rows.Close()
-	window := to.Sub(from).Seconds()
-	out := make([]slaRow, 0, len(devices))
-	for _, d := range devices {
-		var downtime float64
-		var incidents int
-		oRows, err := s.pool.Query(r.Context(), `
-			SELECT started_at, ended_at FROM outages
-			WHERE device_id=$1 AND started_at < $3 AND (ended_at IS NULL OR ended_at > $2)
-		`, d.id, from, to)
-		if err == nil {
-			for oRows.Next() {
-				var start time.Time
-				var end *time.Time
-				if oRows.Scan(&start, &end) == nil {
-					s := start
-					if s.Before(from) {
-						s = from
-					}
-					e := to
-					if end != nil && end.Before(to) {
-						e = *end
-					}
-					if e.After(s) {
-						downtime += e.Sub(s).Seconds()
-						incidents++
-					}
-				}
-			}
-			oRows.Close()
-		}
-		avail := 100.0
-		if window > 0 {
-			avail = (window - downtime) / window * 100
-			if avail < 0 {
-				avail = 0
-			}
-		}
-		out = append(out, slaRow{d.id, d.name, incidents, downtime, avail})
-	}
+	w.Header().Set("Deprecation", "true")
+	w.Header().Set("X-NetMonitor-Deprecated", "Usa /api/v1/reports/devices")
 	if r.URL.Query().Get("format") == "csv" {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", "attachment; filename=sla.csv")
@@ -101,7 +50,7 @@ func (s *Server) slaReport(w http.ResponseWriter, r *http.Request) {
 		for _, row := range out {
 			_ = cw.Write([]string{row.DeviceID, row.DeviceName, strconv.Itoa(row.Incidents),
 				fmt.Sprintf("%.0f", row.Downtime), fmt.Sprintf("%.3f", row.Availability),
-				from.Format(time.RFC3339), to.Format(time.RFC3339)})
+				from.Format("2006-01-02T15:04:05Z07:00"), to.Format("2006-01-02T15:04:05Z07:00")})
 		}
 		cw.Flush()
 		return

@@ -50,6 +50,14 @@ export default function AddNodeModal({
   const [zoneColor, setZoneColor] = useState('#94a3b8')
   const [zoneFill, setZoneFill] = useState('#f8fafc')
   const [textLabel, setTextLabel] = useState('Texto del mapa')
+  const [textColor, setTextColor] = useState('#475569')
+  const [textBg, setTextBg] = useState('#ffffff')
+  const [textTransparent, setTextTransparent] = useState(true)
+  const [textFontSize, setTextFontSize] = useState(14)
+  const [textBold, setTextBold] = useState(false)
+  const [textItalic, setTextItalic] = useState(false)
+  const [textUnderline, setTextUnderline] = useState(false)
+  const [textAlign, setTextAlign] = useState<'left' | 'center' | 'right'>('center')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -178,6 +186,15 @@ export default function AddNodeModal({
           show_icon: false,
           z_index: 20,
           label_template: textLabel || 'Texto',
+          custom_style: {
+            color: textColor,
+            fontSize: Math.max(8, Number(textFontSize) || 12),
+            bold: textBold,
+            italic: textItalic,
+            underline: textUnderline,
+            align: textAlign,
+            ...(textTransparent ? {} : { fill: textBg }),
+          },
         })
         onCreated()
         onClose()
@@ -304,7 +321,29 @@ export default function AddNodeModal({
       )}
 
       {tab === 'text' && (
-        <Field label="Texto"><textarea className="input textarea" rows={3} value={textLabel} onChange={e => setTextLabel(e.target.value)} autoFocus /></Field>
+        <>
+          <Field label="Texto"><textarea className="input textarea" rows={3} value={textLabel} onChange={e => setTextLabel(e.target.value)} autoFocus /></Field>
+          <div className="inline-fields">
+            <Field label="Tamaño (px)"><input className="input" type="number" min={8} max={96} value={textFontSize} onChange={e => setTextFontSize(Number(e.target.value))} /></Field>
+            <Field label="Alineación">
+              <select className="input" value={textAlign} onChange={e => setTextAlign(e.target.value as 'left' | 'center' | 'right')}>
+                <option value="left">Izquierda</option>
+                <option value="center">Centro</option>
+                <option value="right">Derecha</option>
+              </select>
+            </Field>
+          </div>
+          <div className="text-format-row">
+            <button type="button" className={`format-btn ${textBold ? 'active' : ''}`} onClick={() => setTextBold(!textBold)} title="Negrita"><strong>B</strong></button>
+            <button type="button" className={`format-btn ${textItalic ? 'active' : ''}`} onClick={() => setTextItalic(!textItalic)} title="Cursiva"><em>I</em></button>
+            <button type="button" className={`format-btn ${textUnderline ? 'active' : ''}`} onClick={() => setTextUnderline(!textUnderline)} title="Subrayado"><u>U</u></button>
+          </div>
+          <div className="inline-fields">
+            <Field label="Color de texto"><input className="input color-input" type="color" value={textColor} onChange={e => setTextColor(e.target.value)} /></Field>
+            <Field label="Color de fondo"><input className="input color-input" type="color" value={textBg} disabled={textTransparent} onChange={e => setTextBg(e.target.value)} /></Field>
+          </div>
+          <label className="check-label"><input type="checkbox" checked={textTransparent} onChange={e => setTextTransparent(e.target.checked)} /> Fondo transparente</label>
+        </>
       )}
 
       {tab !== 'zone' && tab !== 'text' && (

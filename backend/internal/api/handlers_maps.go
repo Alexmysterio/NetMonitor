@@ -107,7 +107,7 @@ func (s *Server) listMaps(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.pool.Query(r.Context(), `
 		WITH RECURSIVE tree AS (
 			SELECT id, id AS root_id FROM maps
-			UNION ALL
+			UNION
 			SELECT child.id, tree.root_id FROM maps child JOIN tree ON child.parent_map_id=tree.id
 		)
 		SELECT m.id, COALESCE(m.parent_map_id::text,''), m.name, m.slug, m.description,
@@ -177,9 +177,20 @@ func (s *Server) createMap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name is required")
 		return
 	}
+	ctx := r.Context()
+	user, _ := auth.UserFrom(ctx)
 	slug := slugify(req.Name)
 	var parent any
 	if req.ParentMapID != "" {
+		var exists bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM maps WHERE id=$1)`, req.ParentMapID).Scan(&exists); err != nil || !exists {
+			writeError(w, http.StatusBadRequest, "mapa padre no encontrado")
+			return
+		}
+		if !s.canAccessMap(ctx, user, req.ParentMapID) {
+			writeError(w, http.StatusForbidden, "sin acceso al mapa padre")
+			return
+		}
 		parent = req.ParentMapID
 	}
 	var id, finalSlug string
@@ -188,18 +199,18 @@ func (s *Server) createMap(w http.ResponseWriter, r *http.Request) {
 		if i > 0 {
 			try = fmt.Sprintf("%s-%d", slug, i)
 		}
-		err := s.pool.QueryRow(r.Context(), `
+		err := s.pool.QueryRow(ctx, `
 			INSERT INTO maps (name, slug, parent_map_id, description, background_color)
 			VALUES ($1,$2,$3,$4,COALESCE(NULLIF($5,''),'#FFFFFF'))
 			RETURNING id, slug
 		`, req.Name, try, parent, req.Description, req.BackgroundColor).Scan(&id, &finalSlug)
 		if err == nil {
-			if user, ok := auth.UserFrom(r.Context()); ok && user.RestrictMaps && user.Role != "admin" {
-				_, _ = s.pool.Exec(r.Context(), `INSERT INTO map_permissions (user_id,map_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, user.ID, id)
+			if user.RestrictMaps && user.Role != "admin" {
+				_, _ = s.pool.Exec(ctx, `INSERT INTO map_permissions (user_id,map_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, user.ID, id)
 			}
 			if parent != nil {
 				if parentID, ok := parent.(string); ok {
-					s.ensureBackElement(r.Context(), id, parentID)
+					s.ensureBackElement(ctx, id, parentID)
 				}
 			}
 			writeJSON(w, http.StatusCreated, map[string]any{"success": true, "data": map[string]any{"id": id, "slug": finalSlug, "name": req.Name}})
@@ -269,6 +280,10 @@ func (s *Server) updateMap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
+	var previousBackground string
+	if req.BackgroundImage != nil {
+		_ = s.pool.QueryRow(r.Context(), `SELECT COALESCE(background_image,'') FROM maps WHERE id=$1`, chi.URLParam(r, "id")).Scan(&previousBackground)
+	}
 	vp, _ := json.Marshal(req.Viewport)
 	_, err := s.pool.Exec(r.Context(), `
 		UPDATE maps SET
@@ -293,7 +308,41 @@ func (s *Server) updateMap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if req.BackgroundImage != nil && previousBackground != *req.BackgroundImage {
+		s.removeMapBackgroundIfUnused(r.Context(), previousBackground)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func mapBackgroundDir() string {
+	if dir := os.Getenv("MAP_BACKGROUND_DIR"); dir != "" {
+		return dir
+	}
+	return "/app/uploads/map-backgrounds"
+}
+
+func managedBackgroundFilename(rawURL string) string {
+	const prefix = "/map-backgrounds/"
+	if !strings.HasPrefix(rawURL, prefix) {
+		return ""
+	}
+	raw := strings.TrimPrefix(rawURL, prefix)
+	if raw == "" || raw != filepath.Base(raw) {
+		return ""
+	}
+	return raw
+}
+
+func (s *Server) removeMapBackgroundIfUnused(ctx context.Context, rawURL string) {
+	filename := managedBackgroundFilename(rawURL)
+	if filename == "" {
+		return
+	}
+	var inUse bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM maps WHERE background_image=$1)`, rawURL).Scan(&inUse); err != nil || inUse {
+		return
+	}
+	_ = os.Remove(filepath.Join(mapBackgroundDir(), filename))
 }
 
 func (s *Server) uploadMapBackground(w http.ResponseWriter, r *http.Request) {
@@ -315,10 +364,7 @@ func (s *Server) uploadMapBackground(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "usa PNG, JPG, JPEG o WebP")
 		return
 	}
-	dir := os.Getenv("MAP_BACKGROUND_DIR")
-	if dir == "" {
-		dir = "/app/uploads/map-backgrounds"
-	}
+	dir := mapBackgroundDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -331,28 +377,41 @@ func (s *Server) uploadMapBackground(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := io.Copy(dst, file); err != nil {
 		dst.Close()
+		_ = os.Remove(filepath.Join(dir, name))
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	dst.Close()
+	var previousBackground string
+	_ = s.pool.QueryRow(r.Context(), `SELECT COALESCE(background_image,'') FROM maps WHERE id=$1`, chi.URLParam(r, "id")).Scan(&previousBackground)
 	url := "/map-backgrounds/" + name
 	tag, err := s.pool.Exec(r.Context(), `UPDATE maps SET background_image=$2, updated_at=NOW() WHERE id=$1`, chi.URLParam(r, "id"), url)
 	if err != nil {
+		_ = os.Remove(filepath.Join(dir, name))
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if tag.RowsAffected() == 0 {
+		_ = os.Remove(filepath.Join(dir, name))
 		writeError(w, http.StatusNotFound, "mapa no encontrado")
 		return
+	}
+	if previousBackground != url {
+		s.removeMapBackgroundIfUnused(r.Context(), previousBackground)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"background_image": url}})
 }
 
 func (s *Server) deleteMap(w http.ResponseWriter, r *http.Request) {
-	_, err := s.pool.Exec(r.Context(), `DELETE FROM maps WHERE id=$1`, chi.URLParam(r, "id"))
+	var previousBackground string
+	_ = s.pool.QueryRow(r.Context(), `SELECT COALESCE(background_image,'') FROM maps WHERE id=$1`, chi.URLParam(r, "id")).Scan(&previousBackground)
+	tag, err := s.pool.Exec(r.Context(), `DELETE FROM maps WHERE id=$1`, chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if tag.RowsAffected() > 0 && previousBackground != "" {
+		s.removeMapBackgroundIfUnused(r.Context(), previousBackground)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
@@ -512,7 +571,7 @@ func (s *Server) computeMapSummary(ctx context.Context, mapID string, allowedDev
 	_ = s.pool.QueryRow(ctx, `
 		WITH RECURSIVE tree AS (
 			SELECT id, id AS root_id FROM maps WHERE id=$1
-			UNION ALL
+			UNION
 			SELECT child.id, tree.root_id FROM maps child JOIN tree ON child.parent_map_id=tree.id
 		)
 		SELECT count(*) FILTER (WHERE status='up'),
@@ -556,7 +615,7 @@ func (s *Server) loadElements(ctx context.Context, mapID string, funcs map[strin
 		LEFT JOIN LATERAL (
 			WITH RECURSIVE subtree AS (
 				SELECT id FROM maps WHERE id=me.target_submap_id
-				UNION ALL
+				UNION
 				SELECT child.id FROM maps child JOIN subtree ON child.parent_map_id=subtree.id
 			)
 			SELECT count(*) FILTER (WHERE status='up') AS up,
@@ -890,6 +949,12 @@ func (s *Server) createElement(w http.ResponseWriter, r *http.Request) {
 	if req.ElementType == "" {
 		req.ElementType = "device"
 	}
+	switch req.ElementType {
+	case "device", "submap", "network", "zone", "text_label":
+	default:
+		writeError(w, http.StatusBadRequest, "tipo de elemento no válido")
+		return
+	}
 	if req.ElementType == "device" && req.DeviceID == "" {
 		writeError(w, http.StatusBadRequest, "device_id is required")
 		return
@@ -898,23 +963,54 @@ func (s *Server) createElement(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "target_submap_id is required")
 		return
 	}
-	user, _ := auth.UserFrom(r.Context())
+	ctx := r.Context()
+	mapID := chi.URLParam(r, "id")
+	user, _ := auth.UserFrom(ctx)
 	if req.ElementType == "device" {
-		if !s.canAccessDevice(r.Context(), user, req.DeviceID) {
+		if !s.canAccessDevice(ctx, user, req.DeviceID) {
 			writeError(w, http.StatusForbidden, "sin acceso a este dispositivo")
 			return
 		}
 		var duplicate bool
-		if s.pool.QueryRow(r.Context(), `
+		if s.pool.QueryRow(ctx, `
 			SELECT EXISTS(SELECT 1 FROM map_elements WHERE map_id=$1 AND element_type='device' AND device_id=$2)
-		`, chi.URLParam(r, "id"), req.DeviceID).Scan(&duplicate) == nil && duplicate {
+		`, mapID, req.DeviceID).Scan(&duplicate) == nil && duplicate {
 			writeError(w, http.StatusConflict, "el dispositivo ya está en este mapa")
 			return
 		}
 	}
-	if req.ElementType == "submap" && !s.canAccessMap(r.Context(), user, req.SubmapID) {
-		writeError(w, http.StatusForbidden, "sin acceso al submapa")
-		return
+	if req.ElementType == "submap" {
+		if req.SubmapID == mapID {
+			writeError(w, http.StatusBadRequest, "un submapa no puede apuntar a sí mismo")
+			return
+		}
+		if !s.canAccessMap(ctx, user, req.SubmapID) {
+			writeError(w, http.StatusForbidden, "sin acceso al submapa")
+			return
+		}
+		var exists, hasParent bool
+		if err := s.pool.QueryRow(ctx, `
+			SELECT EXISTS(SELECT 1 FROM maps WHERE id=$1),
+			       EXISTS(SELECT 1 FROM maps WHERE id=$1 AND parent_map_id IS NOT NULL)
+		`, req.SubmapID).Scan(&exists, &hasParent); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !exists {
+			writeError(w, http.StatusBadRequest, "el submapa no existe")
+			return
+		}
+		if !hasParent {
+			cycle, err := s.mapIsAncestor(ctx, req.SubmapID, mapID)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if cycle {
+				writeError(w, http.StatusConflict, "no se puede crear un ciclo de mapas")
+				return
+			}
+		}
 	}
 	if req.ElementType == "network" {
 		req.NetworkCIDR = strings.TrimSpace(req.NetworkCIDR)
@@ -940,10 +1036,18 @@ func (s *Server) createElement(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.Width <= 0 {
-		req.Width = 180
+		if req.ElementType == "network" {
+			req.Width = 230
+		} else {
+			req.Width = 180
+		}
 	}
 	if req.Height <= 0 {
-		req.Height = 90
+		if req.ElementType == "network" {
+			req.Height = 116
+		} else {
+			req.Height = 90
+		}
 	}
 	if req.Shape == "" {
 		if req.ElementType == "device" {
@@ -985,12 +1089,6 @@ func (s *Server) createElement(w http.ResponseWriter, r *http.Request) {
 		default:
 			req.Label = "[Device.Name]\n[Device.FirstAddress]"
 		}
-	}
-	if req.ElementType == "network" && req.Width <= 0 {
-		req.Width = 230
-	}
-	if req.ElementType == "network" && req.Height <= 0 {
-		req.Height = 116
 	}
 	showIcon := true
 	if req.ShowIcon != nil {
@@ -1046,6 +1144,19 @@ func (s *Server) createElement(w http.ResponseWriter, r *http.Request) {
 		s.ensureBackElement(r.Context(), req.SubmapID, parentID)
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"success": true, "data": map[string]any{"id": id}})
+}
+
+func (s *Server) mapIsAncestor(ctx context.Context, ancestorID, mapID string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `
+		WITH RECURSIVE ancestors AS (
+			SELECT id, parent_map_id FROM maps WHERE id=$2
+			UNION
+			SELECT m.id, m.parent_map_id FROM maps m JOIN ancestors a ON m.id=a.parent_map_id
+		)
+		SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=$1)
+	`, ancestorID, mapID).Scan(&ok)
+	return ok, err
 }
 
 func (s *Server) ensureBackElement(ctx context.Context, childMapID, parentMapID string) {
@@ -1184,6 +1295,14 @@ func (s *Server) createLink(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "sin acceso a uno de los dispositivos del enlace")
 		return
 	}
+	if req.MasteringType == "snmp" && req.MasterDeviceID == "" {
+		writeError(w, http.StatusBadRequest, "selecciona un dispositivo maestro para el enlace SNMP")
+		return
+	}
+	if req.MasterDeviceID != "" && !linkMasterAllowed(req.MasterDeviceID, sourceDevice, targetDevice) {
+		writeError(w, http.StatusBadRequest, "el dispositivo maestro debe ser uno de los extremos del enlace")
+		return
+	}
 	colorByTraffic := true
 	if req.ColorByTraffic != nil {
 		colorByTraffic = *req.ColorByTraffic
@@ -1225,20 +1344,66 @@ type updateLinkRequest struct {
 	ColorByTraffic *bool    `json:"color_by_traffic"`
 }
 
+func linkMasterAllowed(master, sourceDevice, targetDevice string) bool {
+	return master == "" || master == sourceDevice || master == targetDevice
+}
+
+func (s *Server) linkEndpointDevices(ctx context.Context, linkID, mapID string) (string, string, string, string, error) {
+	var sourceDevice, targetDevice, mastering, masterDevice string
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(se.device_id::text,''), COALESCE(te.device_id::text,''),
+		       l.mastering_type, COALESCE(l.master_device_id::text,'')
+		FROM map_links l
+		LEFT JOIN map_elements se ON se.id=l.source_element_id
+		LEFT JOIN map_elements te ON te.id=l.target_element_id
+		WHERE l.id=$1 AND l.map_id=$2
+	`, linkID, mapID).Scan(&sourceDevice, &targetDevice, &mastering, &masterDevice)
+	return sourceDevice, targetDevice, mastering, masterDevice, err
+}
+
 func (s *Server) updateLink(w http.ResponseWriter, r *http.Request) {
 	var req updateLinkRequest
 	if err := decodeBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	if req.MasterDevice != nil && *req.MasterDevice != "" {
-		user, _ := auth.UserFrom(r.Context())
-		if !s.canAccessDevice(r.Context(), user, *req.MasterDevice) {
+	ctx := r.Context()
+	if req.MasterDevice != nil && strings.TrimSpace(*req.MasterDevice) == "" {
+		req.MasterDevice = nil
+	}
+	linkID := chi.URLParam(r, "linkID")
+	mapID := chi.URLParam(r, "id")
+	sourceDevice, targetDevice, currentMastering, currentMaster, err := s.linkEndpointDevices(ctx, linkID, mapID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "enlace no encontrado")
+		return
+	}
+	finalMastering := currentMastering
+	if req.MasteringType != nil {
+		finalMastering = strings.TrimSpace(*req.MasteringType)
+	}
+	finalMaster := currentMaster
+	if req.MasterDevice != nil {
+		finalMaster = strings.TrimSpace(*req.MasterDevice)
+		user, _ := auth.UserFrom(ctx)
+		if !s.canAccessDevice(ctx, user, finalMaster) {
 			writeError(w, http.StatusForbidden, "sin acceso al dispositivo maestro")
 			return
 		}
 	}
-	_, err := s.pool.Exec(r.Context(), `
+	if finalMastering == "snmp" && finalMaster == "" {
+		writeError(w, http.StatusBadRequest, "selecciona un dispositivo maestro para el enlace SNMP")
+		return
+	}
+	if finalMastering == "snmp" && !linkMasterAllowed(finalMaster, sourceDevice, targetDevice) {
+		writeError(w, http.StatusBadRequest, "el dispositivo maestro debe ser uno de los extremos del enlace")
+		return
+	}
+	if req.MasterDevice != nil && !linkMasterAllowed(finalMaster, sourceDevice, targetDevice) {
+		writeError(w, http.StatusBadRequest, "el dispositivo maestro debe ser uno de los extremos del enlace")
+		return
+	}
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE map_links SET
 		 mastering_type=COALESCE($3,mastering_type), master_device_id=COALESCE($4,master_device_id),
 		 snmp_if_index=COALESCE($5,snmp_if_index), snmp_if_name=COALESCE($6,snmp_if_name),
@@ -1254,6 +1419,10 @@ func (s *Server) updateLink(w http.ResponseWriter, r *http.Request) {
 		req.Thickness, req.Dashed, req.Label, req.RoutingStyle, req.Status, req.ColorByTraffic)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "enlace no encontrado")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
@@ -1367,14 +1536,21 @@ func (s *Server) importMap(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var parent any
+	ctx := r.Context()
+	user, _ := auth.UserFrom(ctx)
 	if req.ParentMapID != "" {
 		var exists bool
-		if s.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM maps WHERE id=$1)`, req.ParentMapID).Scan(&exists) == nil && exists {
-			parent = req.ParentMapID
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM maps WHERE id=$1)`, req.ParentMapID).Scan(&exists); err != nil || !exists {
+			writeError(w, http.StatusBadRequest, "mapa padre no encontrado")
+			return
 		}
+		if !s.canAccessMap(ctx, user, req.ParentMapID) {
+			writeError(w, http.StatusForbidden, "sin acceso al mapa padre")
+			return
+		}
+		parent = req.ParentMapID
 	}
 	slug := slugify(req.Name)
-	ctx := r.Context()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -1413,14 +1589,14 @@ func (s *Server) importMap(w http.ResponseWriter, r *http.Request) {
 		if el.DeviceID != "" {
 			var exists bool
 			_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM devices WHERE id=$1)`, el.DeviceID).Scan(&exists)
-			if exists {
+			if exists && s.canAccessDevice(ctx, user, el.DeviceID) {
 				device = el.DeviceID
 			}
 		}
 		if el.TargetSubmap != "" {
 			var exists bool
 			_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM maps WHERE id=$1)`, el.TargetSubmap).Scan(&exists)
-			if exists {
+			if exists && s.canAccessMap(ctx, user, el.TargetSubmap) {
 				submap = el.TargetSubmap
 			}
 		}
@@ -1490,7 +1666,7 @@ func (s *Server) importMap(w http.ResponseWriter, r *http.Request) {
 		if ln.MasterDevice != "" {
 			var exists bool
 			_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM devices WHERE id=$1)`, ln.MasterDevice).Scan(&exists)
-			if exists {
+			if exists && s.canAccessDevice(ctx, user, ln.MasterDevice) {
 				master = ln.MasterDevice
 			}
 		}
@@ -1512,8 +1688,8 @@ func (s *Server) importMap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if user, ok := auth.UserFrom(r.Context()); ok && user.RestrictMaps && user.Role != "admin" {
-		_, _ = s.pool.Exec(r.Context(), `INSERT INTO map_permissions (user_id,map_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, user.ID, mapID)
+	if user.RestrictMaps && user.Role != "admin" {
+		_, _ = s.pool.Exec(ctx, `INSERT INTO map_permissions (user_id,map_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, user.ID, mapID)
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"success": true, "data": map[string]any{"id": mapID, "slug": finalSlug, "name": req.Name}})
 }

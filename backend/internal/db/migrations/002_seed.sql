@@ -21,22 +21,6 @@ VALUES
 ('b0000000-0000-4000-8000-000000000010', 'FTP', 'ftp', 'FTP greeting check.', '{"port":21,"expect_code":"220"}', '', '', '', 'ms', 60, 4000, 3, TRUE)
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO functions (id, name, description, expression_code, unit, is_builtin)
-VALUES
-('f0000000-0000-4000-8000-000000000001', 'cpu_usage', 'CPU usage (MikroTik RouterOS).', 'oid("1.3.6.1.4.1.14988.1.1.3.3.0")', '%', TRUE),
-('f0000000-0000-4000-8000-000000000002', 'board_temp', 'Board temperature (MikroTik RouterOS).', 'round(oid("1.3.6.1.4.1.14988.1.1.3.10.0") / 10, 1)', '°C', TRUE),
-('f0000000-0000-4000-8000-000000000003', 'sys_uptime', 'System uptime rendered as 12d 4h 08m.', 'uptime_format(oid("1.3.6.1.2.1.1.3.0"))', '', TRUE),
-('f0000000-0000-4000-8000-000000000004', 'poe_power', 'PoE consumption (MikroTik RouterOS).', 'round(oid("1.3.6.1.4.1.14988.1.1.3.12.0") / 10, 1)', 'W', TRUE)
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO notification_channels (id, name, channel_type, config, title_template, body_template)
-VALUES ('c0000000-0000-4000-8000-000000000001', 'NOC Browser', 'web_audio', '{"sound":true,"tts":true}', '[{{Status}}] {{Device.Name}}', '{{Device.Name}} ({{Device.FirstAddress}}) - {{Event.Message}}')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO alert_rules (id, name, priority, trigger_transitions, delay_sec, channel_ids)
-VALUES ('d0000000-0000-4000-8000-000000000001', 'Default NOC alerts', 100, '{down,warning,recovered}', 0, ARRAY['c0000000-0000-4000-8000-000000000001'::uuid])
-ON CONFLICT (id) DO NOTHING;
-
 INSERT INTO maps (id, parent_map_id, name, slug, description, default_device_shape, default_device_label)
 VALUES
 ('10000000-0000-4000-8000-000000000001', NULL, 'Red General', 'red-general', 'Vista global de la infraestructura monitorizada.', 'rounded_rect', '[Device.Name]\n[Device.FirstAddress]'),
@@ -46,16 +30,16 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO devices (id, name, primary_ip, dns_name, device_type, snmp_profile_id, status, status_reason, is_monitoring_enabled, tags, custom_fields, notes, last_seen_up_at, last_status_change_at)
 VALUES
-('a0000000-0000-4000-8000-000000000001', 'CCR2004-Core', '1.1.1.1', 'core.netmonitor.local', 'router', '90000000-0000-4000-8000-000000000001', 'up', 'Demo device', TRUE, '{core,critical}', '{"site":"CPD Central","rack":"R1"}', 'Router de borde y núcleo MPLS.', NOW(), NOW()),
-('a0000000-0000-4000-8000-000000000002', 'CRS326-Distribucion', '8.8.8.8', 'sw-core.netmonitor.local', 'switch', '90000000-0000-4000-8000-000000000001', 'up', 'Demo device', TRUE, '{core,switching}', '{"site":"CPD Central","rack":"R1"}', 'Switch de distribución principal.', NOW(), NOW()),
-('a0000000-0000-4000-8000-000000000003', 'Firewall-Borde', '9.9.9.9', 'fw.netmonitor.local', 'firewall', '90000000-0000-4000-8000-000000000001', 'up', 'Demo device', TRUE, '{core,security}', '{"site":"CPD Central"}', 'Salida a Internet y VPN.', NOW(), NOW()),
-('a0000000-0000-4000-8000-000000000004', 'AP-Sectorial-Norte', '208.67.222.222', 'ap-norte.netmonitor.local', 'access_point', NULL, 'warning', 'Latencia elevada en el enlace radio', TRUE, '{wisp,radio}', '{"site":"Torre Norte","clients":"24"}', 'AP sectorial 5 GHz.', NOW(), NOW()),
-('a0000000-0000-4000-8000-000000000005', 'SRV-NOC-01', '1.0.0.1', 'noc01.netmonitor.local', 'server', NULL, 'up', 'Demo device', TRUE, '{server,critical}', '{"site":"CPD Central","rack":"R4"}', 'Servidor de monitorización y utilidades.', NOW(), NOW()),
-('a0000000-0000-4000-8000-000000000006', 'IMP-Rack-Contabilidad', '10.255.255.1', 'printer.netmonitor.local', 'printer', NULL, 'down', 'Ping timeout (3/3)', TRUE, '{office}', '{"site":"Sede Central","toner":"38"}', 'Impresora láser departamento contable.', NOW() - INTERVAL '2 days', NOW() - INTERVAL '9 minutes'),
-('a0000000-0000-4000-8000-000000000007', 'SAI-CPD', '10.255.255.2', 'ups.netmonitor.local', 'ups', NULL, 'disabled', 'Mantenimiento programado', FALSE, '{power,critical}', '{"site":"CPD Central","battery":"97"}', 'SAI principal con tarjeta SNMP.', NOW(), NOW()),
-('a0000000-0000-4000-8000-000000000008', 'RB5009-Torre-Norte', '8.8.4.4', 'rb-norte.netmonitor.local', 'router', '90000000-0000-4000-8000-000000000001', 'up', 'Demo device', TRUE, '{wisp,radio}', '{"site":"Torre Norte"}', 'Router de torre y alimentación PoE.', NOW(), NOW()),
-('a0000000-0000-4000-8000-000000000009', 'CPE-Torre-Norte-01', '10.255.255.3', 'cpe01.netmonitor.local', 'cpe', NULL, 'unreachable', 'Depende de RB5009-Torre-Norte', TRUE, '{wisp,cpe}', '{"site":"Torre Norte","signal":"-61"}', 'Cliente residencial enlace 60 GHz.', NOW() - INTERVAL '3 days', NOW() - INTERVAL '40 minutes'),
-('a0000000-0000-4000-8000-00000000000a', 'CPE-Torre-Norte-02', '10.255.255.4', 'cpe02.netmonitor.local', 'cpe', NULL, 'down', 'Ping timeout (3/3)', TRUE, '{wisp,cpe}', '{"site":"Torre Norte","signal":"-74"}', 'Cliente PYME con enlace redundante.', NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 hour')
+('a0000000-0000-4000-8000-000000000001', 'CCR2004-Core', '192.0.2.1', 'core.netmonitor.local', 'router', '90000000-0000-4000-8000-000000000001', 'up', 'Demo device', TRUE, '{core,critical}', '{"site":"CPD Central","rack":"R1"}', 'Router de borde y núcleo MPLS.', NOW(), NOW()),
+('a0000000-0000-4000-8000-000000000002', 'CRS326-Distribucion', '192.0.2.2', 'sw-core.netmonitor.local', 'switch', '90000000-0000-4000-8000-000000000001', 'up', 'Demo device', TRUE, '{core,switching}', '{"site":"CPD Central","rack":"R1"}', 'Switch de distribución principal.', NOW(), NOW()),
+('a0000000-0000-4000-8000-000000000003', 'Firewall-Borde', '192.0.2.3', 'fw.netmonitor.local', 'firewall', '90000000-0000-4000-8000-000000000001', 'up', 'Demo device', TRUE, '{core,security}', '{"site":"CPD Central"}', 'Salida a Internet y VPN.', NOW(), NOW()),
+('a0000000-0000-4000-8000-000000000004', 'AP-Sectorial-Norte', '192.0.2.4', 'ap-norte.netmonitor.local', 'access_point', NULL, 'warning', 'Latencia elevada en el enlace radio', TRUE, '{wisp,radio}', '{"site":"Torre Norte","clients":"24"}', 'AP sectorial 5 GHz.', NOW(), NOW()),
+('a0000000-0000-4000-8000-000000000005', 'SRV-NOC-01', '192.0.2.5', 'noc01.netmonitor.local', 'server', NULL, 'up', 'Demo device', TRUE, '{server,critical}', '{"site":"CPD Central","rack":"R4"}', 'Servidor de monitorización y utilidades.', NOW(), NOW()),
+('a0000000-0000-4000-8000-000000000006', 'IMP-Rack-Contabilidad', '192.0.2.6', 'printer.netmonitor.local', 'printer', NULL, 'down', 'Ping timeout (3/3)', TRUE, '{office}', '{"site":"Sede Central","toner":"38"}', 'Impresora láser departamento contable.', NOW() - INTERVAL '2 days', NOW() - INTERVAL '9 minutes'),
+('a0000000-0000-4000-8000-000000000007', 'SAI-CPD', '192.0.2.7', 'ups.netmonitor.local', 'ups', NULL, 'disabled', 'Mantenimiento programado', FALSE, '{power,critical}', '{"site":"CPD Central","battery":"97"}', 'SAI principal con tarjeta SNMP.', NOW(), NOW()),
+('a0000000-0000-4000-8000-000000000008', 'RB5009-Torre-Norte', '192.0.2.8', 'rb-norte.netmonitor.local', 'router', '90000000-0000-4000-8000-000000000001', 'up', 'Demo device', TRUE, '{wisp,radio}', '{"site":"Torre Norte"}', 'Router de torre y alimentación PoE.', NOW(), NOW()),
+('a0000000-0000-4000-8000-000000000009', 'CPE-Torre-Norte-01', '192.0.2.9', 'cpe01.netmonitor.local', 'cpe', NULL, 'unreachable', 'Depende de RB5009-Torre-Norte', TRUE, '{wisp,cpe}', '{"site":"Torre Norte","signal":"-61"}', 'Cliente residencial enlace 60 GHz.', NOW() - INTERVAL '3 days', NOW() - INTERVAL '40 minutes'),
+('a0000000-0000-4000-8000-00000000000a', 'CPE-Torre-Norte-02', '192.0.2.10', 'cpe02.netmonitor.local', 'cpe', NULL, 'down', 'Ping timeout (3/3)', TRUE, '{wisp,cpe}', '{"site":"Torre Norte","signal":"-74"}', 'Cliente PYME con enlace redundante.', NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 hour')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO device_parents (device_id, parent_device_id)

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BellRing,
   BookOpen,
+  CheckCircle2,
   FlaskConical,
   Pencil,
   Plus,
@@ -62,7 +63,7 @@ export default function TrapsPage() {
         apiGet<Device[]>('/devices').catch(() => []),
         apiGet<MapInfo[]>('/maps').catch(() => []),
         apiGet<NotificationChannel[]>('/notification-channels').catch(() => []),
-        apiGet<{ community: string; requires_restart: boolean }>('/traps/settings').catch(() => ({ community: 'public', requires_restart: true })),
+        apiGet<{ community: string; requires_restart: boolean }>('/traps/settings').catch(() => ({ community: 'public', requires_restart: false })),
       ])
       setTraps(t); setRules(r); setNotifications(n); setDevices(d); setMaps(m); setChannels(c); setCommunity(settings.community)
     } catch (e) {
@@ -140,7 +141,7 @@ export default function TrapsPage() {
     setBusy('settings')
     try {
       await apiSend('/traps/settings', 'PUT', { community })
-      flash('Comunidad guardada. Reinicia el core para que el listener la use.')
+      flash('Comunidad guardada. Se aplica inmediatamente al receptor.')
     } catch (e) { setError((e as Error).message) } finally { setBusy('') }
   }
 
@@ -148,7 +149,7 @@ export default function TrapsPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">Fase 3 · Eventos</span>
+          <span className="eyebrow">Eventos</span>
           <h1>Traps SNMP</h1>
           <p className="page-subtitle">Decodificación con MIB importadas, reglas propias y supresión por causa raíz.</p>
         </div>
@@ -238,10 +239,10 @@ export default function TrapsPage() {
         {tab === 'settings' && (
           <div className="table-card">
             <div className="settings-block">
-              <div><h3>Receptor de traps</h3><p className="muted small">Escucha en <b className="mono">0.0.0.0:1620/udp</b> (publicado como 162/udp). Compatible con SNMP v1 y v2c. La comunidad se lee al arrancar el listener.</p></div>
+              <div><h3>Receptor de traps</h3><p className="muted small">Escucha en <b className="mono">0.0.0.0:1620/udp</b> (publicado como 162/udp). Compatible con SNMP v1 y v2c; los traps SNMPv3 no están soportados actualmente. La comunidad se valida en cada trap recibido.</p></div>
               <Field label="Comunidad SNMP de traps"><input className="input mono" value={community} onChange={e => setCommunity(e.target.value)} /></Field>
               <Button variant="primary" onClick={() => void saveCommunity()} disabled={busy === 'settings'}>Guardar</Button>
-              <div className="warning-box"><AlertTriangle size={16} /><div><b>Requiere reiniciar el core</b><span>El listener UDP mantiene la comunidad en memoria. Tras guardar, reinicia NetMonitor para aplicarla.</span></div></div>
+              <div className="notice-ok"><CheckCircle2 size={16} /><div><b>Sin reinicio</b><span>Los cambios de comunidad se aplican al instante a los siguientes traps recibidos.</span></div></div>
             </div>
           </div>
         )}

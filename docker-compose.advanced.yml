@@ -16,6 +16,9 @@ services:
       POLLER_WORKERS: ${POLLER_WORKERS:?Set POLLER_WORKERS in .env}
       POLL_INTERVAL_SEC: ${POLL_INTERVAL_SEC:?Set POLL_INTERVAL_SEC in .env}
       ALERT_MAX_PER_MINUTE: ${ALERT_MAX_PER_MINUTE:?Set ALERT_MAX_PER_MINUTE in .env}
+      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-90}
+      TRAP_RETENTION_DAYS: ${TRAP_RETENTION_DAYS:-90}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
       CORE_LEADER_ELECTION: ${CORE_LEADER_ELECTION:?Set CORE_LEADER_ELECTION in .env}
       AGENT_TLS_ENABLED: ${AGENT_TLS_ENABLED:?Set AGENT_TLS_ENABLED in .env}
       AGENT_TLS_ADDR: ":8443"
@@ -24,7 +27,7 @@ services:
       AGENT_TLS_CA: /app/certs/ca.crt
     volumes:
       - ./deploy/certs:/app/certs:ro
-      - ./custom-icons:/usr/share/nginx/html/custom-icons:ro
+      - ${CUSTOM_ICONS_PATH:-./custom-icons}:/usr/share/nginx/html/custom-icons:ro
     sysctls:
       - net.ipv4.ping_group_range=0 2147483647
     logging:
@@ -34,7 +37,7 @@ services:
         max-file: "5"
 
   netmonitor-backup:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:2.17.2-pg16
     profiles: ["backup"]
     restart: unless-stopped
     depends_on:

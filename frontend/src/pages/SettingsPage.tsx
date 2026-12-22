@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, AlertTriangle, Bell, BellRing, BookOpen, Check, Copy, Globe, KeyRound, Mail, MessageSquare, Pause, Pencil, Play, Plus, Radio, ScrollText, Send, Server, Shield, SlidersHorizontal, Trash2, UserRound, Webhook } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, BellRing, BookOpen, Check, Copy, Globe, KeyRound, Mail, MessageSquare, Pause, Pencil, Play, Plus, Radio, RefreshCw, ScrollText, Send, Server, Shield, SlidersHorizontal, Trash2, UserRound, Webhook } from 'lucide-react'
 import { apiGet, apiSend, apiUpload, getUser } from '../api'
 import { confirmAction } from '../confirm'
-import type { Agent, NotificationChannel, SnmpProfile } from '../types'
+import type { Agent, NotificationChannel, NotificationDelivery, SnmpProfile } from '../types'
 import { Button, EmptyState, Field, IconButton, Modal, Spinner, StatusBadge } from '../ui'
 
 const DAY_LABELS = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
@@ -130,9 +130,11 @@ export default function SettingsPage() {
   const [nocSettings, setNocSettings] = useState({ sound_url: '', popup: false, flash: false })
   const [soundUploading, setSoundUploading] = useState(false)
   const [channelOpen, setChannelOpen] = useState(false)
+  const [deliveries, setDeliveries] = useState<NotificationDelivery[]>([])
   const [profileOpen, setProfileOpen] = useState(false)
   const [ruleOpen, setRuleOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
+  const [userEditing, setUserEditing] = useState<any | null>(null)
   const [users, setUsers] = useState<any[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
   const [agentOpen, setAgentOpen] = useState(false)
@@ -145,6 +147,7 @@ export default function SettingsPage() {
   const [apiKeyOpen, setApiKeyOpen] = useState(false)
   const [apiKeyName, setApiKeyName] = useState('')
   const [apiKeyRole, setApiKeyRole] = useState('viewer')
+  const [apiKeyOwner, setApiKeyOwner] = useState('')
   const [apiKeyToken, setApiKeyToken] = useState('')
   const [maintenanceWindows, setMaintenanceWindows] = useState<any[]>([])
   const [mwMaps, setMwMaps] = useState<any[]>([])
@@ -163,20 +166,27 @@ export default function SettingsPage() {
   const isEditor = sessionUser?.role !== 'viewer'
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [channelForm, setChannelForm] = useState({ name: '', type: 'telegram', enabled: true })
+  const [channelForm, setChannelForm] = useState({
+    name: '', type: 'telegram', enabled: true,
+    titleTemplate: '[{{Status}}] {{Device.Name}}',
+    bodyTemplate: '{{Device.Name}} ({{Device.FirstAddress}}) - {{Event.Message}}',
+  })
   const [channelConfig, setChannelConfig] = useState<Record<string, string>>({})
   const [telegramToken, setTelegramToken] = useState('')
   const [telegramChat, setTelegramChat] = useState('')
   const [channelEditing, setChannelEditing] = useState<NotificationChannel | null>(null)
-  const [profileForm, setProfileForm] = useState({ name: '', version: 'v2c', community: 'public', port: 161, user: '', auth: 'SHA', authPass: '', priv: 'AES', privPass: '' })
+  const [profileForm, setProfileForm] = useState({ name: '', version: 'v2c', community: 'public', port: 161, user: '', security: 'authPriv', context: '', auth: 'SHA', authPass: '', priv: 'AES', privPass: '', isDefault: false })
   const [profileEditing, setProfileEditing] = useState<SnmpProfile | null>(null)
+  const [ruleMaps, setRuleMaps] = useState<any[]>([])
+  const [ruleDevices, setRuleDevices] = useState<any[]>([])
   const [ruleForm, setRuleForm] = useState({
-    name: '', transitions: ['down', 'recovered'], channels: [] as string[], delay_sec: 0, repeat_interval_sec: 0, max_repeats: 0,
+    name: '', priority: 100, transitions: ['down', 'recovered'], channels: [] as string[], delay_sec: 0, repeat_interval_sec: 0, max_repeats: 0,
     customSchedule: false, days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', timezone: 'Europe/Madrid',
-    holidays: '', groupBy: 'none', groupWindow: 60, enabled: true, addressLists: [] as string[],
+    holidays: '', groupBy: 'none', groupWindow: 60, enabled: true,
+    addressLists: [] as string[], deviceIDs: [] as string[], tags: '', mapIDs: [] as string[],
   })
   const [ruleEditing, setRuleEditing] = useState<any | null>(null)
-  const [userForm, setUserForm] = useState({ username: '', display_name: '', password: '', role: 'operator', restrict_maps: false, restrict_groups: false })
+  const [userForm, setUserForm] = useState({ username: '', display_name: '', password: '', role: 'operator', restrict_maps: false, restrict_groups: false, restrict_devices: false })
   const [accessOpen, setAccessOpen] = useState(false)
   const [accessUser, setAccessUser] = useState<any>(null)
   const [accessMaps, setAccessMaps] = useState<string[]>([])
@@ -203,7 +213,7 @@ export default function SettingsPage() {
   const load = async () => {
     setLoading(true)
     try {
-      const [c, p, r, d, t, rf, pr, al] = await Promise.all([
+      const [c, p, r, d, t, rf, pr, al, maps, devices] = await Promise.all([
         apiGet<NotificationChannel[]>('/notification-channels'),
         apiGet<SnmpProfile[]>('/snmp-profiles'),
         apiGet<any[]>('/alert-rules'),
@@ -212,8 +222,11 @@ export default function SettingsPage() {
         apiGet<any>('/settings/snmp-refresh'),
         apiGet<any[]>('/probes'),
         apiGet<any[]>('/address-lists').catch(() => []),
+        apiGet<any[]>('/maps').catch(() => []),
+        apiGet<any[]>('/devices').catch(() => []),
       ])
       setChannels(c); setProfiles(p); setRules(r); setDigestRules(d); setDeviceTypes(t); setProbes(pr); setAddressLists(al)
+      setRuleMaps(maps); setRuleDevices(devices)
       if (rf) setSnmpRefresh({ system_sec: rf.system_sec, interfaces_sec: rf.interfaces_sec, ips_sec: rf.ips_sec, arp_sec: rf.arp_sec, routes_sec: rf.routes_sec })
     } finally {
       setLoading(false)
@@ -242,6 +255,14 @@ export default function SettingsPage() {
     if (tab === 'audit' && isAdmin) {
       apiGet<any[]>('/audit').then(setAuditLogs).catch(() => {})
     }
+  }, [tab, isAdmin])
+
+  const loadDeliveries = () => {
+    if (!isAdmin) return
+    apiGet<NotificationDelivery[]>('/notification-deliveries?limit=80').then(setDeliveries).catch(() => {})
+  }
+  useEffect(() => {
+    if (tab === 'channels' && isAdmin) loadDeliveries()
   }, [tab, isAdmin])
 
   useEffect(() => {
@@ -303,12 +324,22 @@ export default function SettingsPage() {
     const type = channel?.channel_type || 'telegram'
     setTelegramToken(type === 'telegram' ? String(cfg.bot_token || '') : '')
     setTelegramChat(type === 'telegram' ? String(cfg.chat_id || '') : '')
-    setChannelConfig(Object.fromEntries(
+    const defaults = defaultChannelConfig(type)
+    const cfgStrings = Object.fromEntries(
       Object.entries(cfg).map(([key, value]) => [key, value === null || value === undefined ? '' : String(value)]),
-    ))
+    )
+    setChannelConfig(channel ? { ...defaults, ...cfgStrings } : defaults)
     setChannelForm(channel
-      ? { name: channel.name, type, enabled: channel.is_enabled }
-      : { name: '', type: 'telegram', enabled: true })
+      ? {
+          name: channel.name, type, enabled: channel.is_enabled,
+          titleTemplate: channel.title_template || '[{{Status}}] {{Device.Name}}',
+          bodyTemplate: channel.body_template || '{{Device.Name}} ({{Device.FirstAddress}}) - {{Event.Message}}',
+        }
+      : {
+          name: '', type: 'telegram', enabled: true,
+          titleTemplate: '[{{Status}}] {{Device.Name}}',
+          bodyTemplate: '{{Device.Name}} ({{Device.FirstAddress}}) - {{Event.Message}}',
+        })
     setChannelOpen(true)
   }
 
@@ -334,7 +365,10 @@ export default function SettingsPage() {
           config[field.key] = field.type === 'number' ? Number(raw) : raw
         }
       }
-      const payload = { name: channelForm.name, channel_type: channelForm.type, config, is_enabled: channelForm.enabled }
+      const payload = {
+        name: channelForm.name, channel_type: channelForm.type, config, is_enabled: channelForm.enabled,
+        title_template: channelForm.titleTemplate, body_template: channelForm.bodyTemplate,
+      }
       if (channelEditing) await apiSend(`/notification-channels/${channelEditing.id}`, 'PUT', payload)
       else await apiSend('/notification-channels', 'POST', payload)
       setChannelOpen(false); setChannelEditing(null); await load()
@@ -374,8 +408,10 @@ export default function SettingsPage() {
     setProfileEditing(profile || null)
     setProfileForm(profile
       ? { name: profile.name, version: profile.version, community: profile.community, port: profile.port,
-          user: profile.v3_username || '', auth: 'SHA', authPass: '', priv: 'AES', privPass: '' }
-      : { name: '', version: 'v2c', community: 'public', port: 161, user: '', auth: 'SHA', authPass: '', priv: 'AES', privPass: '' })
+          user: profile.v3_username || '', security: profile.v3_security_level || 'authPriv',
+          context: profile.v3_context_name || '', auth: profile.v3_auth_protocol || 'SHA', authPass: '',
+          priv: profile.v3_priv_protocol || 'AES', privPass: '', isDefault: !!profile.is_default }
+      : { name: '', version: 'v2c', community: 'public', port: 161, user: '', security: 'authPriv', context: '', auth: 'SHA', authPass: '', priv: 'AES', privPass: '', isDefault: false })
     setProfileOpen(true)
   }
 
@@ -384,9 +420,12 @@ export default function SettingsPage() {
     try {
       const payload = {
         name: profileForm.name, version: profileForm.version, community: profileForm.community, port: profileForm.port,
-        v3_username: profileForm.user, v3_security_level: profileForm.version === 'v3' ? 'authPriv' : '',
+        v3_username: profileForm.user,
+        v3_security_level: profileForm.version === 'v3' ? profileForm.security : '',
+        v3_context_name: profileForm.version === 'v3' ? profileForm.context : '',
         v3_auth_protocol: profileForm.auth, v3_auth_pass: profileForm.authPass,
         v3_priv_protocol: profileForm.priv, v3_priv_pass: profileForm.privPass,
+        is_default: profileForm.isDefault,
       }
       if (profileEditing) await apiSend(`/snmp-profiles/${profileEditing.id}`, 'PUT', payload)
       else await apiSend('/snmp-profiles', 'POST', payload)
@@ -400,12 +439,26 @@ export default function SettingsPage() {
     await load()
   }
 
+  const toggleProfileDefault = async (profile: SnmpProfile) => {
+    setError('')
+    try {
+      await apiSend(`/snmp-profiles/${profile.id}`, 'PUT', {
+        name: profile.name, version: profile.version, port: profile.port, community: profile.community,
+        v3_username: profile.v3_username || '', v3_security_level: profile.v3_security_level || '',
+        v3_auth_protocol: profile.v3_auth_protocol || '', v3_priv_protocol: profile.v3_priv_protocol || '',
+        v3_context_name: profile.v3_context_name || '', is_default: !profile.is_default,
+      })
+      await load()
+    } catch (e) { setError((e as Error).message) }
+  }
+
   const openRuleModal = (rule?: any) => {
     setError('')
     setRuleEditing(rule || null)
     setRuleForm(rule
       ? {
           name: rule.name,
+          priority: rule.priority || 100,
           transitions: rule.trigger_transitions || ['down', 'recovered'],
           channels: rule.channel_ids || [],
           delay_sec: rule.delay_sec || 0,
@@ -421,11 +474,15 @@ export default function SettingsPage() {
           groupWindow: rule.group_window_sec || 60,
           enabled: rule.is_enabled !== false,
           addressLists: rule.filter_address_list_ids || [],
+          deviceIDs: rule.filter_device_ids || [],
+          tags: (rule.filter_tags || []).join(', '),
+          mapIDs: rule.filter_map_ids || [],
         }
       : {
-          name: '', transitions: ['down', 'recovered'], channels: [], delay_sec: 0, repeat_interval_sec: 0, max_repeats: 0,
+          name: '', priority: 100, transitions: ['down', 'recovered'], channels: [], delay_sec: 0, repeat_interval_sec: 0, max_repeats: 0,
           customSchedule: false, days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', timezone: 'Europe/Madrid',
-          holidays: '', groupBy: 'none', groupWindow: 60, enabled: true, addressLists: [],
+          holidays: '', groupBy: 'none', groupWindow: 60, enabled: true,
+          addressLists: [], deviceIDs: [], tags: '', mapIDs: [],
         })
     setRuleOpen(true)
   }
@@ -435,7 +492,7 @@ export default function SettingsPage() {
     try {
       const holidays = ruleForm.holidays.split(',').map(s => s.trim()).filter(Boolean)
       const payload = {
-        name: ruleForm.name, trigger_transitions: ruleForm.transitions,
+        name: ruleForm.name, priority: ruleForm.priority, trigger_transitions: ruleForm.transitions,
         channel_ids: ruleForm.channels,
         delay_sec: ruleForm.delay_sec,
         repeat_interval_sec: ruleForm.repeat_interval_sec,
@@ -449,6 +506,9 @@ export default function SettingsPage() {
         group_by: ruleForm.groupBy,
         group_window_sec: ruleForm.groupWindow,
         filter_address_list_ids: ruleForm.addressLists,
+        filter_device_ids: ruleForm.deviceIDs,
+        filter_tags: ruleForm.tags.split(',').map(x => x.trim()).filter(Boolean),
+        filter_map_ids: ruleForm.mapIDs,
         is_enabled: ruleForm.enabled,
       }
       if (ruleEditing) await apiSend(`/alert-rules/${ruleEditing.id}`, 'PUT', payload)
@@ -459,11 +519,15 @@ export default function SettingsPage() {
 
   const toggleRule = async (rule: any) => {
     await apiSend(`/alert-rules/${rule.id}`, 'PUT', {
-      name: rule.name, priority: rule.priority, trigger_transitions: rule.trigger_transitions,
-      channel_ids: rule.channel_ids, delay_sec: rule.delay_sec,
-      repeat_interval_sec: rule.repeat_interval_sec, max_repeats: rule.max_repeats,
+      name: rule.name, priority: rule.priority || 100, trigger_transitions: rule.trigger_transitions || ['down', 'recovered'],
+      channel_ids: rule.channel_ids || [], delay_sec: rule.delay_sec || 0,
+      repeat_interval_sec: rule.repeat_interval_sec || 0, max_repeats: rule.max_repeats || 0,
       active_schedule: rule.active_schedule || { always: true },
       group_by: rule.group_by || 'none', group_window_sec: rule.group_window_sec || 60,
+      filter_address_list_ids: rule.filter_address_list_ids || [],
+      filter_device_ids: rule.filter_device_ids || [],
+      filter_tags: rule.filter_tags || [],
+      filter_map_ids: rule.filter_map_ids || [],
       is_enabled: !rule.is_enabled,
     })
     await load()
@@ -530,14 +594,17 @@ export default function SettingsPage() {
 
   const deleteType = async (typ: any) => {
     if (!await confirmAction(`¿Eliminar el tipo "${typ.label}"?`)) return
-    await apiSend(`/device-types/${typ.id}`, 'DELETE')
-    setDeviceTypes(await apiGet<any[]>('/device-types'))
+    setError('')
+    try {
+      await apiSend(`/device-types/${typ.id}`, 'DELETE')
+      setDeviceTypes(await apiGet<any[]>('/device-types'))
+    } catch (e) { setError((e as Error).message) }
   }
 
   const createAPIKey = async () => {
     setError(''); setSaving(true)
     try {
-      const data = await apiSend<{ token: string }>('/api-keys', 'POST', { name: apiKeyName, role: apiKeyRole })
+      const data = await apiSend<{ token: string }>('/api-keys', 'POST', { name: apiKeyName, role: apiKeyRole, owner_user_id: apiKeyOwner })
       setApiKeyToken(data.token)
       setApiKeys(await apiGet<any[]>('/api-keys'))
     } catch (e) { setError((e as Error).message) } finally { setSaving(false) }
@@ -677,15 +744,39 @@ export default function SettingsPage() {
       alert((e as Error).message)
     } finally {
       setTestingChannel('')
+      loadDeliveries()
     }
   }
 
-  const createUser = async () => {
+  const openUserModal = (user?: any) => {
+    setError('')
+    setUserEditing(user || null)
+    setUserForm(user
+      ? {
+          username: user.username, display_name: user.display_name || '', password: '', role: user.role,
+          restrict_maps: !!user.restrict_maps, restrict_groups: !!user.restrict_groups, restrict_devices: !!user.restrict_devices,
+        }
+      : { username: '', display_name: '', password: '', role: 'operator', restrict_maps: false, restrict_groups: false, restrict_devices: false })
+    setUserOpen(true)
+  }
+
+  const saveUser = async () => {
     setError(''); setSaving(true)
     try {
-      await apiSend('/users', 'POST', userForm)
+      if (userEditing) {
+        const payload: Record<string, unknown> = {
+          display_name: userForm.display_name, role: userForm.role,
+          restrict_maps: userForm.restrict_maps, restrict_groups: userForm.restrict_groups,
+          restrict_devices: userForm.restrict_devices,
+        }
+        if (userForm.password) payload.password = userForm.password
+        await apiSend(`/users/${userEditing.id}`, 'PUT', payload)
+      } else {
+        await apiSend('/users', 'POST', userForm)
+      }
       setUserOpen(false)
-      setUserForm({ username: '', display_name: '', password: '', role: 'operator', restrict_maps: false, restrict_groups: false })
+      setUserEditing(null)
+      setUserForm({ username: '', display_name: '', password: '', role: 'operator', restrict_maps: false, restrict_groups: false, restrict_devices: false })
       setUsers(await apiGet<any[]>('/users'))
     } catch (e) { setError((e as Error).message) } finally { setSaving(false) }
   }
@@ -814,8 +905,8 @@ export default function SettingsPage() {
           <p className="page-subtitle">Canales de notificación, credenciales SNMP y reglas de escalado.</p>
         </div>
         <div className="page-head-actions">
-          {tab === 'rules' && <Button variant="secondary" onClick={() => openRuleModal()}><Bell size={15} /> Nueva regla</Button>}
-          {tab === 'channels' && <Button variant="primary" onClick={() => openChannelModal()}><Plus size={15} /> Nuevo canal</Button>}
+          {tab === 'rules' && isEditor && <Button variant="secondary" onClick={() => openRuleModal()}><Bell size={15} /> Nueva regla</Button>}
+          {tab === 'channels' && isAdmin && <Button variant="primary" onClick={() => openChannelModal()}><Plus size={15} /> Nuevo canal</Button>}
         </div>
       </div>
 
@@ -835,58 +926,84 @@ export default function SettingsPage() {
       </div>
 
       {tab === 'channels' && (
-        <div className="settings-grid">
-          {channels.map(c => (
-            <div className="settings-card" key={c.id}>
-              <div className="settings-icon">{CHANNEL_ICON[c.channel_type] || <Bell size={17} />}</div>
-              <div className="settings-card-main">
-                <div className="settings-card-title"><b>{c.name}</b><StatusBadge status={c.is_enabled ? 'up' : 'disabled'} text={c.is_enabled ? 'Activo' : 'Pausado'} /></div>
-                <span className="settings-type">{c.channel_type}</span>
-                <code>{channelSummary(c)}</code>
-                <div className="settings-card-actions">
-                  <Button variant="secondary" size="sm" onClick={() => testChannel(c.id)} disabled={testingChannel === c.id}>
-                    <Send size={13} /> {testingChannel === c.id ? 'Enviando…' : 'Probar'}
-                  </Button>
-                  {c.channel_type === 'telegram' && <Button variant="secondary" size="sm" title="Activa botones interactivos (Ack, silenciar, ping). Requiere PUBLIC_URL HTTPS pública." onClick={() => setupTelegram(c)}><MessageSquare size={13} /> Botones</Button>}
-                  <Button variant="secondary" size="sm" onClick={() => toggleChannel(c)}>
-                    {c.is_enabled ? <Pause size={13} /> : <Play size={13} />} {c.is_enabled ? 'Pausar' : 'Activar'}
-                  </Button>
-                  <Button variant="secondary" size="sm" aria-label="Editar canal" onClick={() => openChannelModal(c)}><Pencil size={13} /></Button>
-                  <Button variant="danger" size="sm" aria-label="Eliminar canal" onClick={() => deleteChannel(c)}><Trash2 size={13} /></Button>
+        <>
+          <div className="settings-grid">
+            {channels.map(c => (
+              <div className="settings-card" key={c.id}>
+                <div className="settings-icon">{CHANNEL_ICON[c.channel_type] || <Bell size={17} />}</div>
+                <div className="settings-card-main">
+                  <div className="settings-card-title"><b>{c.name}</b><StatusBadge status={c.is_enabled ? 'up' : 'disabled'} text={c.is_enabled ? 'Activo' : 'Pausado'} /></div>
+                  <span className="settings-type">{c.channel_type}</span>
+                  <code>{channelSummary(c)}</code>
+                  <div className="settings-card-actions">
+                    {isAdmin && <>
+                      <Button variant="secondary" size="sm" onClick={() => testChannel(c.id)} disabled={testingChannel === c.id}>
+                        <Send size={13} /> {testingChannel === c.id ? 'Enviando…' : 'Probar'}
+                      </Button>
+                      {c.channel_type === 'telegram' && <Button variant="secondary" size="sm" title="Activa botones interactivos (Ack, silenciar, ping). Requiere PUBLIC_URL HTTPS pública." onClick={() => setupTelegram(c)}><MessageSquare size={13} /> Botones</Button>}
+                      <Button variant="secondary" size="sm" onClick={() => toggleChannel(c)}>
+                        {c.is_enabled ? <Pause size={13} /> : <Play size={13} />} {c.is_enabled ? 'Pausar' : 'Activar'}
+                      </Button>
+                      <Button variant="secondary" size="sm" aria-label="Editar canal" onClick={() => openChannelModal(c)}><Pencil size={13} /></Button>
+                      <Button variant="danger" size="sm" aria-label="Eliminar canal" onClick={() => deleteChannel(c)}><Trash2 size={13} /></Button>
+                    </>}
+                  </div>
                 </div>
               </div>
+            ))}
+            {!channels.length && <EmptyState title="Sin canales" message="Añade un canal para recibir avisos." icon={<Bell size={24} />} />}
+          </div>
+          {isAdmin && (
+            <div className="table-card" style={{ marginTop: 16 }}>
+              <div className="table-toolbar">
+                <span className="muted small">Historial de entregas y pruebas (últimas 80)</span>
+                <Button variant="secondary" size="sm" onClick={loadDeliveries}><RefreshCw size={13} /> Actualizar</Button>
+              </div>
+              <div className="data-table">
+                <div className="data-row head"><span>Estado</span><span>Canal</span><span>Evento</span><span>Intentos</span><span>Duración</span><span>Fecha</span></div>
+                {deliveries.map(d => (
+                  <div className="data-row" key={d.id}>
+                    <span><StatusBadge status={d.status === 'success' ? 'up' : d.status === 'failed' ? 'down' : 'disabled'} text={d.status} /></span>
+                    <span className="cell-main"><b>{d.channel_name || d.channel_type}</b><small>{d.channel_type}{d.title ? ` · ${d.title}` : ''}</small></span>
+                    <span className="cell-main"><b>{d.event_type || '—'}</b><small>{d.device_name || d.error || 'Sin error'}</small></span>
+                    <span className="mono">{d.attempts}</span>
+                    <span className="mono muted">{d.duration_ms} ms</span>
+                    <span className="muted small">{new Date(d.at).toLocaleString('es-ES')}</span>
+                  </div>
+                ))}
+                {!deliveries.length && <EmptyState title="Sin entregas registradas" message="Las notificaciones y las pruebas de canal aparecerán aquí." icon={<Bell size={22} />} />}
+              </div>
             </div>
-          ))}
-          {!channels.length && <EmptyState title="Sin canales" message="Añade un canal para recibir avisos." icon={<Bell size={24} />} />}
-        </div>
+          )}
+        </>
       )}
 
       {tab === 'noc' && (
         <div className="noc-settings-grid">
           <div className="settings-card">
             <div className="settings-card-head"><div className="settings-icon"><BellRing size={18} /></div><div><b>Popups y flash</b><span>Se aplican a las alertas NOC del navegador.</span></div></div>
-            <label className="check-label"><input type="checkbox" checked={nocSettings.popup} onChange={e => setNocSettings({ ...nocSettings, popup: e.target.checked })} /> Mostrar notificación de escritorio</label>
-            <label className="check-label"><input type="checkbox" checked={nocSettings.flash} onChange={e => setNocSettings({ ...nocSettings, flash: e.target.checked })} /> Destello visual al recibir una alerta</label>
+            <label className="check-label"><input type="checkbox" disabled={!isEditor} checked={nocSettings.popup} onChange={e => setNocSettings({ ...nocSettings, popup: e.target.checked })} /> Mostrar notificación de escritorio</label>
+            <label className="check-label"><input type="checkbox" disabled={!isEditor} checked={nocSettings.flash} onChange={e => setNocSettings({ ...nocSettings, flash: e.target.checked })} /> Destello visual al recibir una alerta</label>
             <Field label="Sonido de alerta" hint="Si no eliges sonido, se usa el tono sintetizado.">
-              <select className="input" value={nocSettings.sound_url} onChange={e => setNocSettings({ ...nocSettings, sound_url: e.target.value })}>
+              <select className="input" disabled={!isEditor} value={nocSettings.sound_url} onChange={e => setNocSettings({ ...nocSettings, sound_url: e.target.value })}>
                 <option value="">— Tono sintetizado</option>
                 {sounds.map(s => <option key={s.id} value={s.url}>{s.name}</option>)}
               </select>
             </Field>
-            <Button variant="primary" onClick={saveNOCSettings} disabled={saving}>{saving ? 'Guardando…' : 'Guardar preferencias NOC'}</Button>
+            {isEditor && <Button variant="primary" onClick={saveNOCSettings} disabled={saving}>{saving ? 'Guardando…' : 'Guardar preferencias NOC'}</Button>}
           </div>
           <div className="settings-card">
             <div className="settings-card-head"><div className="settings-icon"><Play size={18} /></div><div><b>Sonidos propios</b><span>MP3, WAV, OGG, WebM o M4A hasta 8 MB.</span></div></div>
-            <label className={`btn btn-secondary btn-sm ${soundUploading ? 'disabled' : ''}`}>
+            {isEditor && <label className={`btn btn-secondary btn-sm ${soundUploading ? 'disabled' : ''}`}>
               {soundUploading ? 'Subiendo…' : 'Subir sonido'}
               <input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.webm" hidden onChange={e => { void uploadSound(e.target.files?.[0] || null); e.target.value = '' }} />
-            </label>
+            </label>}
             <div className="sound-list">
               {sounds.map(s => (
                 <div className="sound-row" key={s.id}>
                   <span><Play size={12} /> {s.name}</span>
                   <audio controls src={s.url} preload="none" />
-                  <Button variant="danger" size="sm" onClick={() => removeSound(s)}><Trash2 size={12} /></Button>
+                  {isEditor && <Button variant="danger" size="sm" onClick={() => removeSound(s)}><Trash2 size={12} /></Button>}
                 </div>
               ))}
               {!sounds.length && <div className="muted small">Sin sonidos subidos.</div>}
@@ -909,7 +1026,7 @@ export default function SettingsPage() {
                 <Field label="ARP (s)"><input className="input" type="number" min={0} max={86400} value={snmpRefresh.arp_sec} onChange={e => setSnmpRefresh({ ...snmpRefresh, arp_sec: Number(e.target.value) })} /></Field>
                 <Field label="Rutas (s)"><input className="input" type="number" min={0} max={86400} value={snmpRefresh.routes_sec} onChange={e => setSnmpRefresh({ ...snmpRefresh, routes_sec: Number(e.target.value) })} /></Field>
               </div>
-              <div className="settings-card-actions"><Button variant="primary" size="sm" onClick={saveSNMPRefresh} disabled={saving}>Guardar intervalos</Button></div>
+              <div className="settings-card-actions">{isEditor && <Button variant="primary" size="sm" onClick={saveSNMPRefresh} disabled={saving}>Guardar intervalos</Button>}</div>
             </div>
           </div>
           {profiles.map(p => (
@@ -919,14 +1036,15 @@ export default function SettingsPage() {
                 <div className="settings-card-title"><b>{p.name}</b>{p.is_default && <span className="builtin-pill">default</span>}</div>
                 <span className="settings-type">{p.version} · puerto {p.port} · timeout {p.timeout_ms} ms</span>
                 <code>community: {p.version === 'v3' ? `user ${p.v3_username} (${p.v3_security_level})` : p.community}</code>
-                <div className="settings-card-actions">
+                {isAdmin && <div className="settings-card-actions">
+                  <Button variant="secondary" size="sm" onClick={() => toggleProfileDefault(p)}>{p.is_default ? 'Quitar predeterminado' : 'Marcar predeterminado'}</Button>
                   <Button variant="secondary" size="sm" onClick={() => openProfileModal(p)}><Pencil size={13} /> Editar</Button>
                   <Button variant="danger" size="sm" onClick={() => deleteProfile(p)}><Trash2 size={13} /></Button>
-                </div>
+                </div>}
               </div>
             </div>
           ))}
-          <button className="settings-card add-card" onClick={() => openProfileModal()}><Plus size={18} /><span>Nuevo perfil SNMP</span></button>
+          {isAdmin && <button className="settings-card add-card" onClick={() => openProfileModal()}><Plus size={18} /><span>Nuevo perfil SNMP</span></button>}
         </div>
       )}
 
@@ -954,13 +1072,14 @@ export default function SettingsPage() {
             <span className="muted small">Tipos de equipo disponibles al crear o editar dispositivos.</span>
             <Button variant="primary" size="sm" onClick={() => openTypeModal()}><Plus size={14} /> Nuevo tipo</Button>
           </div>
+          {error && <div className="service-error"><AlertTriangle size={13} /> {error}</div>}
           {deviceTypes.map(t => (
             <div className="rule-row" key={t.id}>
               <span className="map-tree-status" style={{ background: t.color || '#2563eb', width: 12, height: 12, borderRadius: 99 }} />
               <div className="rule-main"><b>{t.label}</b><span>{t.name} · forma {t.shape} · {t.probe_ids?.length ? `${t.probe_ids.length} sondas por defecto` : 'sin sondas por defecto'}{t.description ? ` · ${t.description}` : ''}</span></div>
               {t.is_builtin && <span className="builtin-pill">built-in</span>}
               <Button variant="secondary" size="sm" onClick={() => openTypeModal(t)}><Pencil size={13} /> Editar</Button>
-              {!t.is_builtin && <Button variant="danger" size="sm" onClick={() => deleteType(t)}><Trash2 size={13} /></Button>}
+              <Button variant="danger" size="sm" onClick={() => deleteType(t)}><Trash2 size={13} /></Button>
             </div>
           ))}
         </div>
@@ -970,13 +1089,14 @@ export default function SettingsPage() {
         <div className="rules-list">
           <div className="table-toolbar">
             <span className="muted small">Los usuarios administradores pueden cambiar configuración global; los operadores gestionan mapas y alertas; los viewers solo consultan.</span>
-            <Button variant="primary" size="sm" onClick={() => { setError(''); setUserOpen(true) }}><Plus size={14} /> Nuevo usuario</Button>
+            <Button variant="primary" size="sm" onClick={() => openUserModal()}><Plus size={14} /> Nuevo usuario</Button>
           </div>
           {users.map(u => (
             <div className="rule-row" key={u.id}>
               <div className="avatar" style={{ width: 30, height: 30 }}>{(u.display_name || u.username).slice(0, 1).toUpperCase()}</div>
               <div className="rule-main"><b>{u.display_name || u.username}</b><span>@{u.username} · {u.role}{u.last_login_at ? ` · último acceso ${new Date(u.last_login_at).toLocaleDateString('es-ES')}` : ''}</span></div>
-              <span className="builtin-pill">{u.role}{u.restrict_maps ? ' · mapas restringidos' : ''}{u.restrict_groups ? ' · grupos restringidos' : ''}</span>
+              <span className="builtin-pill">{u.role}{u.restrict_maps ? ' · mapas restringidos' : ''}{u.restrict_groups ? ' · grupos restringidos' : ''}{u.restrict_devices ? ' · dispositivos restringidos' : ''}</span>
+              <Button variant="secondary" size="sm" onClick={() => openUserModal(u)}><Pencil size={13} /> Editar</Button>
               {u.id !== sessionUser?.id && <Button variant="secondary" size="sm" onClick={() => openUserMaps(u)}><KeyRound size={13} /> Mapas</Button>}
               {u.id !== sessionUser?.id && <Button variant="secondary" size="sm" onClick={() => openUserGroups(u)}><UserRound size={13} /> Grupos</Button>}
               {u.id !== sessionUser?.id && <Button variant="secondary" size="sm" onClick={() => openUserDevices(u)}><Server size={13} /> Disp.</Button>}
@@ -1088,14 +1208,14 @@ export default function SettingsPage() {
         <div className="rules-list">
           <div className="table-toolbar">
             <span className="muted small">Claves para integraciones vía cabecera <code>X-API-Key</code>. El token solo se muestra al crearla.</span>
-            <Button variant="primary" size="sm" onClick={() => { setError(''); setApiKeyName(''); setApiKeyRole('viewer'); setApiKeyToken(''); setApiKeyOpen(true) }}><Plus size={14} /> Nueva API key</Button>
+            <Button variant="primary" size="sm" onClick={() => { setError(''); setApiKeyName(''); setApiKeyRole('viewer'); setApiKeyOwner(''); setApiKeyToken(''); setApiKeyOpen(true) }}><Plus size={14} /> Nueva API key</Button>
           </div>
           {apiKeys.map(k => (
             <div className="rule-row" key={k.id}>
               <div className="settings-icon"><KeyRound size={17} /></div>
               <div className="rule-main">
                 <b>{k.name}</b>
-                <span>{k.role} · {k.last_used_at ? `usada ${new Date(k.last_used_at).toLocaleString('es-ES')}` : 'nunca usada'} · creada {new Date(k.created_at).toLocaleDateString('es-ES')}</span>
+                <span>{k.role} · {k.last_used_at ? `usada ${new Date(k.last_used_at).toLocaleString('es-ES')}` : 'nunca usada'} · creada {new Date(k.created_at).toLocaleDateString('es-ES')}{k.owner_username ? ` · ámbito: ${k.owner_username}` : ''}</span>
               </div>
               <StatusBadge status={k.is_enabled ? 'up' : 'disabled'} text={k.is_enabled ? 'Activa' : 'Pausada'} />
               <div className="row-actions">
@@ -1115,11 +1235,11 @@ export default function SettingsPage() {
               <div className="settings-icon"><BellRing size={17} /></div>
               <div className="rule-main"><b>{r.name}</b><span>Prioridad {r.priority} · {String(r.trigger_transitions).replace(/[{}]/g, '')} · {scheduleLabel(r.active_schedule)}{r.group_by === 'map' ? ` · Agrupado por mapa ${r.group_window_sec}s` : r.group_by === 'tag' ? ` · Agrupado por etiqueta ${r.group_window_sec}s` : r.group_by === 'submap' ? ` · Agrupado por mapa padre ${r.group_window_sec}s` : r.group_by === 'zone' ? ` · Agrupado por zona ${r.group_window_sec}s` : ''}</span></div>
               <StatusBadge status={r.is_enabled ? 'up' : 'disabled'} text={r.is_enabled ? 'Activa' : 'Pausada'} />
-              <div className="row-actions">
+              {isEditor && <div className="row-actions">
                 <Button variant="secondary" size="sm" aria-label={r.is_enabled ? 'Pausar regla' : 'Activar regla'} onClick={() => toggleRule(r)}>{r.is_enabled ? <Pause size={13} /> : <Play size={13} />}</Button>
                 <Button variant="secondary" size="sm" aria-label="Editar regla" onClick={() => openRuleModal(r)}><Pencil size={13} /></Button>
                 <Button variant="danger" size="sm" aria-label="Eliminar regla" onClick={() => deleteRule(r)}><Trash2 size={13} /></Button>
-              </div>
+              </div>}
             </div>
           ))}
           {!rules.length && <EmptyState title="Sin reglas" message="Crea una regla para decidir cuándo y por dónde se avisa." icon={<SlidersHorizontal size={24} />} />}
@@ -1130,18 +1250,18 @@ export default function SettingsPage() {
         <div className="rules-list" style={{ marginTop: 14 }}>
           <div className="table-toolbar">
             <span className="muted small">Resúmenes periódicos de incidencias activas enviados por los canales elegidos.</span>
-            <Button variant="secondary" size="sm" onClick={() => openDigestModal()}><Plus size={14} /> Nuevo resumen</Button>
+            {isEditor && <Button variant="secondary" size="sm" onClick={() => openDigestModal()}><Plus size={14} /> Nuevo resumen</Button>}
           </div>
           {digestRules.map(d => (
             <div className="rule-row" key={d.id}>
               <div className="settings-icon"><Mail size={17} /></div>
               <div className="rule-main"><b>{d.name}</b><span>Cada {Math.round(d.interval_sec / 60)} min · {d.last_sent_at ? `último ${new Date(d.last_sent_at).toLocaleString('es-ES')}` : 'pendiente'}</span></div>
               <StatusBadge status={d.is_enabled ? 'up' : 'disabled'} text={d.is_enabled ? 'Activo' : 'Pausado'} />
-              <div className="row-actions">
+              {isEditor && <div className="row-actions">
                 <Button variant="secondary" size="sm" aria-label={d.is_enabled ? 'Pausar resumen' : 'Activar resumen'} onClick={() => toggleDigest(d)}>{d.is_enabled ? <Pause size={13} /> : <Play size={13} />}</Button>
                 <Button variant="secondary" size="sm" aria-label="Editar resumen" onClick={() => openDigestModal(d)}><Pencil size={13} /></Button>
                 <Button variant="danger" size="sm" aria-label="Eliminar resumen" onClick={() => deleteDigest(d)}><Trash2 size={13} /></Button>
-              </div>
+              </div>}
             </div>
           ))}
           {!digestRules.length && <EmptyState title="Sin resúmenes" message="Programa un resumen periódico de incidencias." icon={<Mail size={24} />} />}
@@ -1187,6 +1307,10 @@ export default function SettingsPage() {
         ) : (
           <div className="muted small">Este tipo de canal no necesita configuración adicional.</div>
         )}
+        <div className="form-grid two">
+          <Field label="Plantilla de título" hint="Variables: {{Status}}, {{Device.Name}}, {{Map.Name}}, {{Event.Message}}."><input className="input mono" value={channelForm.titleTemplate} onChange={e => setChannelForm({ ...channelForm, titleTemplate: e.target.value })} /></Field>
+          <Field label="Plantilla de cuerpo" hint="Admite las mismas variables y {{Map.URL}}."><input className="input mono" value={channelForm.bodyTemplate} onChange={e => setChannelForm({ ...channelForm, bodyTemplate: e.target.value })} /></Field>
+        </div>
         <label className="check-label"><input type="checkbox" checked={channelForm.enabled} onChange={e => setChannelForm({ ...channelForm, enabled: e.target.checked })} /> Canal activo</label>
         {error && <div className="form-error">{error}</div>}
       </Modal>
@@ -1196,6 +1320,12 @@ export default function SettingsPage() {
           <div className="form-grid two">
             <Field label="Nombre" hint="Ej. Grafana, Zabbix, pantalla NOC."><input className="input" value={apiKeyName} onChange={e => setApiKeyName(e.target.value)} placeholder="Integración NOC" autoFocus /></Field>
             <Field label="Rol"><select className="input" value={apiKeyRole} onChange={e => setApiKeyRole(e.target.value)}><option value="viewer">Viewer (solo lectura)</option><option value="operator">Operador</option><option value="admin">Administrador</option></select></Field>
+            <Field label="Ámbito (opcional)" hint="Si asignas un usuario, la clave hereda sus restricciones de mapas, grupos y dispositivos. Los admin no se restringen.">
+              <select className="input" value={apiKeyOwner} onChange={e => setApiKeyOwner(e.target.value)}>
+                <option value="">Sin restricción (permisos del rol)</option>
+                {users.map(u => <option key={u.id} value={u.id}>{u.username} ({u.role})</option>)}
+              </select>
+            </Field>
           </div>
         ) : (
           <div className="agent-token-box">
@@ -1221,12 +1351,21 @@ export default function SettingsPage() {
         </div>
         {profileForm.version === 'v3' && (
           <div className="form-grid two">
+            <Field label="Nivel de seguridad v3">
+              <select className="input" value={profileForm.security} onChange={e => setProfileForm({ ...profileForm, security: e.target.value })}>
+                <option value="authPriv">authPriv (autenticación + cifrado)</option>
+                <option value="authNoPriv">authNoPriv (solo autenticación)</option>
+                <option value="noAuthNoPriv">noAuthNoPriv (sin autenticación)</option>
+              </select>
+            </Field>
+            <Field label="Contexto v3" hint="Vacío por defecto."><input className="input mono" value={profileForm.context} onChange={e => setProfileForm({ ...profileForm, context: e.target.value })} /></Field>
             <Field label="Auth"><select className="input" value={profileForm.auth} onChange={e => setProfileForm({ ...profileForm, auth: e.target.value })}><option>SHA</option><option>MD5</option><option>SHA256</option><option>SHA512</option></select></Field>
             <Field label="Auth password"><input className="input" type="password" value={profileForm.authPass} onChange={e => setProfileForm({ ...profileForm, authPass: e.target.value })} /></Field>
             <Field label="Priv"><select className="input" value={profileForm.priv} onChange={e => setProfileForm({ ...profileForm, priv: e.target.value })}><option>AES</option><option>DES</option><option>AES256</option></select></Field>
             <Field label="Priv password"><input className="input" type="password" value={profileForm.privPass} onChange={e => setProfileForm({ ...profileForm, privPass: e.target.value })} /></Field>
           </div>
         )}
+        <label className="check-label"><input type="checkbox" checked={profileForm.isDefault} onChange={e => setProfileForm({ ...profileForm, isDefault: e.target.checked })} /> Perfil SNMP predeterminado</label>
         {error && <div className="form-error">{error}</div>}
       </Modal>
 
@@ -1255,15 +1394,16 @@ export default function SettingsPage() {
         {error && <div className="form-error">{error}</div>}
       </Modal>
 
-      <Modal open={userOpen} onClose={() => setUserOpen(false)} title="Nuevo usuario" subtitle="Mínimo 8 caracteres de contraseña." footer={<><Button variant="ghost" onClick={() => setUserOpen(false)}>Cancelar</Button><Button variant="primary" onClick={createUser} disabled={saving}>{saving ? 'Creando…' : 'Crear usuario'}</Button></>}>
+      <Modal open={userOpen} onClose={() => { setUserOpen(false); setUserEditing(null) }} title={userEditing ? `Editar usuario · ${userEditing.username}` : 'Nuevo usuario'} subtitle={userEditing ? 'La contraseña vacía se conserva. Los permisos concretos se asignan con los botones Mapas, Grupos y Disp.' : 'Mínimo 8 caracteres de contraseña.'} footer={<><Button variant="ghost" onClick={() => { setUserOpen(false); setUserEditing(null) }}>Cancelar</Button><Button variant="primary" onClick={saveUser} disabled={saving}>{saving ? 'Guardando…' : userEditing ? 'Guardar cambios' : 'Crear usuario'}</Button></>}>
         <div className="form-grid two">
-          <Field label="Usuario"><input className="input mono" value={userForm.username} onChange={e => setUserForm({ ...userForm, username: e.target.value })} autoFocus /></Field>
+          <Field label="Usuario"><input className="input mono" value={userForm.username} disabled={!!userEditing} onChange={e => setUserForm({ ...userForm, username: e.target.value })} autoFocus={!userEditing} /></Field>
           <Field label="Nombre visible"><input className="input" value={userForm.display_name} onChange={e => setUserForm({ ...userForm, display_name: e.target.value })} /></Field>
-          <Field label="Contraseña"><input className="input" type="password" value={userForm.password} onChange={e => setUserForm({ ...userForm, password: e.target.value })} /></Field>
+          <Field label={userEditing ? 'Nueva contraseña (vacío = mantener)' : 'Contraseña'}><input className="input" type="password" value={userForm.password} onChange={e => setUserForm({ ...userForm, password: e.target.value })} /></Field>
           <Field label="Rol"><select className="input" value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value })}><option value="operator">Operador</option><option value="viewer">Viewer</option><option value="admin">Administrador</option></select></Field>
         </div>
         <label className="check-label"><input type="checkbox" checked={userForm.restrict_maps} onChange={e => setUserForm({ ...userForm, restrict_maps: e.target.checked })} /> Restringir este usuario a mapas concretos</label>
         <label className="check-label"><input type="checkbox" checked={userForm.restrict_groups} onChange={e => setUserForm({ ...userForm, restrict_groups: e.target.checked })} /> Restringir a grupos de dispositivos</label>
+        <label className="check-label"><input type="checkbox" checked={userForm.restrict_devices} onChange={e => setUserForm({ ...userForm, restrict_devices: e.target.checked })} /> Restringir a dispositivos concretos</label>
         {error && <div className="form-error">{error}</div>}
       </Modal>
 
@@ -1365,7 +1505,7 @@ export default function SettingsPage() {
 
       <Modal open={probeTypesOpen} onClose={() => setProbeTypesOpen(false)} title={`Tipos de sonda · ${probeTypesUser?.username || ''}`} subtitle="Sin selección = todos los tipos permitidos." footer={<><Button variant="ghost" onClick={() => setProbeTypesOpen(false)}>Cancelar</Button><Button variant="primary" onClick={saveProbeTypes} disabled={probeTypeSaving}>{probeTypeSaving ? 'Guardando…' : 'Guardar tipos'}</Button></>}>
         <div className="checkbox-row">
-          {['icmp', 'snmp', 'tcp', 'http', 'dns', 'function', 'logic'].map(t => (
+          {['icmp', 'snmp', 'tcp', 'http', 'dns', 'udp', 'ssh', 'smtp', 'ftp', 'function', 'logic'].map(t => (
             <label key={t} className="check-label">
               <input type="checkbox" checked={userProbeTypes.includes(t)}
                 onChange={e => setUserProbeTypes(e.target.checked ? [...userProbeTypes, t] : userProbeTypes.filter(x => x !== t))} />
@@ -1422,6 +1562,7 @@ export default function SettingsPage() {
       <Modal open={ruleOpen} onClose={() => { setRuleOpen(false); setRuleEditing(null) }} title={ruleEditing ? 'Editar regla de aviso' : 'Nueva regla de aviso'} subtitle="Define qué transiciones se notifican y por qué canales." footer={<><Button variant="ghost" onClick={() => { setRuleOpen(false); setRuleEditing(null) }}>Cancelar</Button><Button variant="primary" onClick={saveRule} disabled={saving}>{saving ? 'Guardando…' : ruleEditing ? 'Guardar cambios' : 'Crear regla'}</Button></>}>
         <div className="form-grid two">
           <Field label="Nombre de la regla"><input className="input" value={ruleForm.name} onChange={e => setRuleForm({ ...ruleForm, name: e.target.value })} placeholder="Guardia crítica" /></Field>
+          <Field label="Prioridad" hint="Menor número = mayor prioridad."><input className="input mono" type="number" value={ruleForm.priority} onChange={e => setRuleForm({ ...ruleForm, priority: Number(e.target.value) })} /></Field>
           <Field label="Canales">
             <div className="checkbox-row">
               {channels.map(c => (
@@ -1437,8 +1578,8 @@ export default function SettingsPage() {
         </div>
         <Field label="Transiciones">
           <div className="checkbox-row">
-            {['down', 'warning', 'recovered', 'flapping'].map(t => (
-              <label key={t} className="check-label"><input type="checkbox" checked={ruleForm.transitions.includes(t)} onChange={e => setRuleForm({ ...ruleForm, transitions: e.target.checked ? [...ruleForm.transitions, t] : ruleForm.transitions.filter(x => x !== t) })} />{t === 'down' ? 'Caída' : t === 'warning' ? 'Advertencia' : t === 'recovered' ? 'Recuperación' : 'Oscilación'}</label>
+            {['down', 'warning', 'recovered', 'flapping', 'acknowledged', 'snmp_trap'].map(t => (
+              <label key={t} className="check-label"><input type="checkbox" checked={ruleForm.transitions.includes(t)} onChange={e => setRuleForm({ ...ruleForm, transitions: e.target.checked ? [...ruleForm.transitions, t] : ruleForm.transitions.filter(x => x !== t) })} />{t === 'down' ? 'Caída' : t === 'warning' ? 'Advertencia' : t === 'recovered' ? 'Recuperación' : t === 'flapping' ? 'Oscilación' : t === 'acknowledged' ? 'Reconocimiento' : 'Trap SNMP'}</label>
             ))}
           </div>
         </Field>
@@ -1480,6 +1621,21 @@ export default function SettingsPage() {
           {ruleForm.groupBy !== 'none' && (
             <Field label="Ventana de agrupación (s)" hint="Tiempo para acumular equipos antes de enviar el resumen. Se suma al retardo inicial."><input className="input" type="number" min={5} max={3600} value={ruleForm.groupWindow} onChange={e => setRuleForm({ ...ruleForm, groupWindow: Number(e.target.value) })} /></Field>
           )}
+        </div>
+        <div className="form-grid two">
+          <Field label="Filtrar por etiquetas" hint="Separadas por coma. Sin selección = todas.">
+            <input className="input" value={ruleForm.tags} onChange={e => setRuleForm({ ...ruleForm, tags: e.target.value })} placeholder="core, critical" />
+          </Field>
+          <Field label="Filtrar por mapas" hint="Sin selección = todos los mapas. Ctrl/Cmd para multiselección.">
+            <select multiple className="input" style={{ minHeight: 88 }} value={ruleForm.mapIDs} onChange={e => setRuleForm({ ...ruleForm, mapIDs: Array.from(e.target.selectedOptions).map(o => o.value) })}>
+              {ruleMaps.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Filtrar por dispositivos" hint="Sin selección = todos los dispositivos. Ctrl/Cmd para multiselección.">
+            <select multiple className="input" style={{ minHeight: 88 }} value={ruleForm.deviceIDs} onChange={e => setRuleForm({ ...ruleForm, deviceIDs: Array.from(e.target.selectedOptions).map(o => o.value) })}>
+              {ruleDevices.map(d => <option key={d.id} value={d.id}>{d.name} · {d.primary_ip}</option>)}
+            </select>
+          </Field>
         </div>
         <Field label="Filtrar por listas de direcciones" hint="Sin selección = todos. Solo se avisará si el equipo cae dentro de alguna lista marcada.">
           <div className="checkbox-row">

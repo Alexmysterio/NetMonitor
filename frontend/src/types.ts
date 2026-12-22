@@ -217,12 +217,25 @@ export interface DeviceService {
   interval_sec: number
   timeout_ms: number
   down_retries: number
+  up_retries?: number
   is_critical: boolean
+  affects_device_status?: boolean
   is_enabled: boolean
   last_value: number
   last_output_message: string
   unit: string
   last_check_at: string | null
+  config_overrides?: Record<string, unknown>
+}
+
+export interface DeviceInterface {
+  if_index: number
+  name: string
+  descr: string
+  alias: string
+  oper_status: number
+  speed_mbps: number
+  mac?: string
 }
 
 export interface Device {
@@ -334,6 +347,12 @@ export interface SnmpProfile {
   is_default: boolean
   v3_username: string
   v3_security_level: string
+  v3_auth_protocol?: string
+  v3_priv_protocol?: string
+  v3_context_name?: string
+  has_community?: boolean
+  has_auth_pass?: boolean
+  has_priv_pass?: boolean
 }
 
 export interface Agent {
@@ -353,7 +372,25 @@ export interface NotificationChannel {
   name: string
   channel_type: string
   config: Record<string, unknown>
+  title_template: string
+  body_template: string
   is_enabled: boolean
+}
+
+export interface NotificationDelivery {
+  id: number
+  at: string
+  channel_id: string
+  channel_name: string
+  channel_type: string
+  event_type: string
+  device_id: string
+  device_name: string
+  title: string
+  status: 'success' | 'failed' | 'skipped'
+  attempts: number
+  error: string
+  duration_ms: number
 }
 
 export interface DashboardSummary {
@@ -504,7 +541,7 @@ export interface NOCSettings {
   flash: boolean
 }
 
-// --- Fase 3 - Gestion y diferenciacion -------------------------------
+// --- Gestión y diferenciación ------------------------------------------
 
 export type DeviceCredentialKind = 'winbox' | 'web' | 'ssh' | 'api' | 'other'
 

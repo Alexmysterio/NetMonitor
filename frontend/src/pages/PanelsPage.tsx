@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiGet, apiSend, getUser } from '../api'
+import { useRealtime } from '../realtime'
 import { confirmAction } from '../confirm'
 import type { CanvasData, DashboardPanel, DashboardSummary, MapInfo, MetricSeries, PanelWidget } from '../types'
 import { Button, EmptyState, Field, Modal, Spinner, formatBps, statusClass } from '../ui'
@@ -152,6 +153,8 @@ function MapWidget({ widget, refreshKey }: { widget: PanelWidget; refreshKey: nu
 
 export default function PanelsPage() {
   const user = getUser()
+  const isViewer = user?.role === 'viewer'
+  const { refreshKey: liveRefreshKey } = useRealtime()
   const [panels, setPanels] = useState<DashboardPanel[]>([])
   const [selected, setSelected] = useState('')
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
@@ -188,6 +191,11 @@ export default function PanelsPage() {
     }, 30000)
     return () => window.clearInterval(timer)
   }, [])
+  useEffect(() => {
+    if (!liveRefreshKey) return
+    setRefreshKey(k => k + 1)
+    apiGet<DashboardSummary>('/dashboard/summary').then(setSummary).catch(() => {})
+  }, [liveRefreshKey])
 
   const current = panels.find(p => p.id === selected) || null
 
@@ -253,7 +261,7 @@ export default function PanelsPage() {
         <div className="page-head-actions">
           <Button variant="secondary" onClick={() => setRefreshKey(k => k + 1)}><RefreshCcw size={15} /> Refrescar</Button>
           <Button variant="secondary" onClick={() => setNoc(!noc)}>{noc ? <Minimize2 size={15} /> : <Maximize2 size={15} />} {noc ? 'Salir de NOC' : 'Modo NOC'}</Button>
-          <Button variant="primary" onClick={() => openEditor()}><Plus size={15} /> Nuevo panel</Button>
+          {!isViewer && <Button variant="primary" onClick={() => openEditor()}><Plus size={15} /> Nuevo panel</Button>}
         </div>
       </div>
 
@@ -276,8 +284,8 @@ export default function PanelsPage() {
               <div className="panel-title-row">
                 <div><h2>{current.name}</h2><p>{current.description || 'Panel sin descripción.'}</p></div>
                 <div>
-                  {(user?.role === 'admin' || current.user_id === user?.id) && <Button variant="secondary" size="sm" onClick={() => openEditor(current)}><Pencil size={13} /> Editar</Button>}
-                  {(user?.role === 'admin' || current.user_id === user?.id) && <Button variant="danger" size="sm" onClick={() => remove(current)}><Trash2 size={13} /></Button>}
+                  {!isViewer && (user?.role === 'admin' || current.user_id === user?.id) && <Button variant="secondary" size="sm" onClick={() => openEditor(current)}><Pencil size={13} /> Editar</Button>}
+                  {!isViewer && (user?.role === 'admin' || current.user_id === user?.id) && <Button variant="danger" size="sm" onClick={() => remove(current)}><Trash2 size={13} /></Button>}
                 </div>
               </div>
               <div className="widget-grid">

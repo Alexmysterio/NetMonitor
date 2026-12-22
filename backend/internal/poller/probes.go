@@ -86,14 +86,8 @@ func (p *Poller) probeSNMP(ctx context.Context, j job) (probeResult, error) {
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		sec := gosnmp.NoAuthNoPriv
-		switch strings.ToLower(j.SNMPv3SecLevel) {
-		case "authnopriv":
-			sec = gosnmp.AuthNoPriv
-		case "authpriv":
-			sec = gosnmp.AuthPriv
-		}
-		g.MsgFlags = sec
+		g.MsgFlags = snmpV3MsgFlags(j.SNMPv3SecLevel)
+		g.ContextName = j.SNMPContext
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName:                 j.SNMPv3User,
 			AuthenticationProtocol:   authProtocol(j.SNMPv3AuthProto),
@@ -471,6 +465,17 @@ func normalizePDU(pdu gosnmp.SnmpPDU) any {
 		return ""
 	}
 	return pdu.Value
+}
+
+func snmpV3MsgFlags(level string) gosnmp.SnmpV3MsgFlags {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "noauthnopriv", "noauth", "none":
+		return gosnmp.NoAuthNoPriv
+	case "authnopriv":
+		return gosnmp.AuthNoPriv
+	default:
+		return gosnmp.AuthPriv
+	}
 }
 
 func authProtocol(s string) gosnmp.SnmpV3AuthProtocol {

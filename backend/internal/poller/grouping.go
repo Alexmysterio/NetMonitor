@@ -16,7 +16,7 @@ type groupedEvent struct {
 
 type groupedAlert struct {
 	rule       alertRule
-	mapID      string
+	mapID      string // mapa real para enlazar desde la notificación agrupada
 	mapName    string
 	transition string
 	events     map[string]groupedEvent
@@ -25,7 +25,7 @@ type groupedAlert struct {
 // enqueueGrouped buffers alerts for rules with group_by=map. The first event
 // starts a timer; when it fires, one digest is sent per channel instead of one
 // message per device. Rules with grouping do not send repeats.
-func (p *Poller) enqueueGrouped(ctx context.Context, rule alertRule, scope, scopeName, deviceID, device, ip, transition, reason string) {
+func (p *Poller) enqueueGrouped(ctx context.Context, rule alertRule, scope, scopeName, linkMapID, deviceID, device, ip, transition, reason string) {
 	window := rule.groupWindow
 	if window <= 0 {
 		window = 60
@@ -36,7 +36,7 @@ func (p *Poller) enqueueGrouped(ctx context.Context, rule alertRule, scope, scop
 	g := p.groups[key]
 	if g == nil {
 		g = &groupedAlert{
-			rule: rule, mapID: scope, mapName: scopeName, transition: transition,
+			rule: rule, mapID: linkMapID, mapName: scopeName, transition: transition,
 			events: map[string]groupedEvent{},
 		}
 		p.groups[key] = g
@@ -94,5 +94,5 @@ func (p *Poller) flushGroup(ctx context.Context, key string) {
 		grouped[i] = c
 	}
 	summary := fmt.Sprintf("%s — %d equipos afectados\n%s", g.mapName, total, strings.Join(lines, "\n"))
-	p.sendChannels(ctx, grouped, "", "", fmt.Sprintf("%d equipos", total), "", g.mapName, g.transition, summary)
+	p.sendChannels(ctx, grouped, "", g.mapID, fmt.Sprintf("%d equipos", total), "", g.mapName, g.transition, summary)
 }

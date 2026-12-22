@@ -50,12 +50,21 @@ function ZoneNode({ data, selected, positionAbsoluteX, positionAbsoluteY }: Node
 function TextNode({ data, selected }: NodeProps<Node<MiscData>>) {
   const el = data.element
   const style = (el.custom_style || {}) as Record<string, any>
+  const align = style.align === 'left' || style.align === 'right' ? style.align : 'center'
   return (
     <div
       className={`text-node ${selected ? 'selected' : ''}`}
-      style={{ fontSize: Number(style.fontSize || 12), color: String(style.color || '#475569'), transform: `rotate(${Number(el.rotation || 0)}deg)` }}
+      style={{
+        fontSize: Math.max(8, Number(style.fontSize) || 12),
+        color: String(style.color || '#475569'),
+        background: style.fill ? String(style.fill) : 'transparent',
+        fontWeight: style.bold ? 700 : 400,
+        fontStyle: style.italic ? 'italic' : 'normal',
+        textDecoration: style.underline ? 'underline' : 'none',
+        transform: `rotate(${Number(el.rotation || 0)}deg)`,
+      }}
     >
-      {el.rendered_label || el.label_template}
+      <div className="text-node-content" style={{ textAlign: align }}>{el.rendered_label || el.label_template}</div>
     </div>
   )
 }

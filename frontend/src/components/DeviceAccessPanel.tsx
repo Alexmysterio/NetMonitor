@@ -69,7 +69,6 @@ export default function DeviceAccessPanel({
     setError('')
     setNotice('')
     void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId])
 
   if (!deviceId) return null

@@ -44,6 +44,7 @@ type linkJob struct {
 	V3AuthPass    string
 	V3PrivProto   string
 	V3PrivPass    string
+	V3Context     string
 }
 
 func (p *Poller) pollLinks(ctx context.Context) {
@@ -52,7 +53,8 @@ func (p *Poller) pollLinks(ctx context.Context) {
 		       l.max_speed_bps,
 		       COALESCE(sp.version,'v2c'), COALESCE(sp.port,161), COALESCE(sp.community,'public'),
 		       COALESCE(sp.v3_username,''), COALESCE(sp.v3_security_level,''), COALESCE(sp.v3_auth_protocol,''),
-		       COALESCE(sp.v3_auth_pass,''), COALESCE(sp.v3_priv_protocol,''), COALESCE(sp.v3_priv_pass,'')
+		       COALESCE(sp.v3_auth_pass,''), COALESCE(sp.v3_priv_protocol,''), COALESCE(sp.v3_priv_pass,''),
+		       COALESCE(sp.v3_context_name,'')
 		FROM map_links l
 		JOIN devices d ON d.id = l.master_device_id
 		JOIN snmp_profiles sp ON sp.id = d.snmp_profile_id
@@ -66,7 +68,8 @@ func (p *Poller) pollLinks(ctx context.Context) {
 		var j linkJob
 		if rows.Scan(&j.ID, &j.MapID, &j.DeviceID, &j.IP, &j.IfIndex, &j.IfName, &j.MaxSpeedBps,
 			&j.SNMPVersion, &j.SNMPPort, &j.SNMPCommunity,
-			&j.V3User, &j.V3SecLevel, &j.V3AuthProto, &j.V3AuthPass, &j.V3PrivProto, &j.V3PrivPass) == nil {
+			&j.V3User, &j.V3SecLevel, &j.V3AuthProto, &j.V3AuthPass, &j.V3PrivProto, &j.V3PrivPass,
+			&j.V3Context) == nil {
 			j.SNMPCommunity, _ = secure.Decrypt(j.SNMPCommunity)
 			j.V3AuthPass, _ = secure.Decrypt(j.V3AuthPass)
 			j.V3PrivPass, _ = secure.Decrypt(j.V3PrivPass)
@@ -88,7 +91,8 @@ func (p *Poller) pollLink(ctx context.Context, j linkJob) {
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		g.MsgFlags = gosnmp.AuthPriv
+		g.MsgFlags = snmpV3MsgFlags(j.V3SecLevel)
+		g.ContextName = j.V3Context
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName:                 j.V3User,
 			AuthenticationProtocol:   authProtocol(j.V3AuthProto),

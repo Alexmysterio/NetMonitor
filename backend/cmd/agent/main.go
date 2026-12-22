@@ -19,6 +19,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/gorilla/websocket"
 	"github.com/gosnmp/gosnmp"
@@ -28,7 +29,7 @@ import (
 	"github.com/netmonitor/netmonitor/internal/dsl"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
@@ -282,13 +283,32 @@ func probeTCP(job agents.Job) agents.Result {
 		return agents.Result{Message: "puerto TCP no configurado"}
 	}
 	start := time.Now()
-	d := net.Dialer{Timeout: time.Duration(timeoutMS(job)) * time.Millisecond}
+	timeout := time.Duration(timeoutMS(job)) * time.Millisecond
+	d := net.Dialer{Timeout: timeout}
 	conn, err := d.Dial("tcp", net.JoinHostPort(job.IP, strconv.Itoa(port)))
 	if err != nil {
 		return agents.Result{Message: err.Error()}
 	}
 	defer conn.Close()
 	elapsed := float64(time.Since(start).Microseconds()) / 1000
+	if send := strCfg(job.Config, "send"); send != "" {
+		_ = conn.SetDeadline(time.Now().Add(timeout))
+		if _, err := conn.Write([]byte(send)); err != nil {
+			return agents.Result{Message: fmt.Sprintf("TCP %d envío: %v", port, err)}
+		}
+		buf := make([]byte, 2048)
+		n, _ := conn.Read(buf)
+		banner := string(buf[:n])
+		if re := strCfg(job.Config, "expect_regex"); re != "" {
+			rx, err := regexp.Compile(re)
+			if err != nil {
+				return agents.Result{Message: "regex inválida: " + err.Error()}
+			}
+			if !rx.MatchString(banner) {
+				return agents.Result{Message: "banner no coincide con la expresión"}
+			}
+		}
+	}
 	return agents.Result{OK: true, HasValue: true, Value: elapsed, RTT: elapsed,
 		Message: fmt.Sprintf("TCP %d abierto · %.1f ms", port, elapsed)}
 }
@@ -382,14 +402,8 @@ func probeSNMP(job agents.Job) agents.Result {
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		sec := gosnmp.NoAuthNoPriv
-		switch strings.ToLower(profile.Security) {
-		case "authnopriv":
-			sec = gosnmp.AuthNoPriv
-		case "authpriv":
-			sec = gosnmp.AuthPriv
-		}
-		g.MsgFlags = sec
+		g.MsgFlags = snmpV3MsgFlags(profile.Security)
+		g.ContextName = profile.Context
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName:                 profile.User,
 			AuthenticationProtocol:   authProtocol(profile.AuthProto),
@@ -467,7 +481,7 @@ func probeSNMP(job agents.Job) agents.Result {
 			}
 		}
 	}
-	return agents.Result{OK: true, Warning: warning, Value: value, HasValue: hasValue, Message: msg, OIDs: values}
+	return agents.Result{OK: true, Warning: warning, Value: value, HasValue: hasValue, Message: msg, OIDs: values, Columns: ctx.Columns}
 }
 
 func normalize(pdu gosnmp.SnmpPDU) any {
@@ -511,6 +525,10 @@ func probeDiscovery(job agents.Job) agents.Result {
 	if mode == "" {
 		mode = "fast"
 	}
+	namePreference := strCfg(job.Config, "name_preference")
+	if namePreference == "" {
+		namePreference = "dns_snmp_ip"
+	}
 	ips := []string{}
 	seen := map[string]bool{}
 	for _, raw := range strings.Split(strCfg(job.Config, "cidr"), ",") {
@@ -532,9 +550,17 @@ func probeDiscovery(job agents.Job) agents.Result {
 		return agents.Result{Message: "el rango supera 1024 direcciones"}
 	}
 	count, timeout := 1, 800*time.Millisecond
+	retries := 0
 	if mode == "reliable" {
 		count, timeout = 3, 1200*time.Millisecond
+		retries = 1
 	}
+	snmpTimeout := timeout
+	if snmpTimeout < 1500*time.Millisecond {
+		snmpTimeout = 1500 * time.Millisecond
+	}
+	snmpEnabled := job.SNMP.Port > 0
+	tcpFallback := len(ips) <= 256
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 48)
@@ -545,40 +571,66 @@ func probeDiscovery(job agents.Job) agents.Result {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+
+			host := map[string]any{"ip": ip, "alive": false, "name": ip, "name_source": "ip"}
+			var snmpName, sysDescr, sysObjectID string
+			snmpTried := false
+
 			pinger, err := probing.NewPinger(ip)
-			if err != nil {
-				return
-			}
-			pinger.Count = count
-			pinger.Timeout = timeout
-			pinger.Interval = 50 * time.Millisecond
-			pinger.SetPrivileged(true)
-			if err := pinger.Run(); err != nil {
-				return
-			}
-			st := pinger.Statistics()
-			if st.PacketsRecv == 0 {
-				return
-			}
-			host := map[string]any{
-				"ip": ip, "alive": true, "name": ip, "name_source": "ip",
-				"latency_ms": float64(st.AvgRtt.Microseconds()) / 1000,
-			}
-			dnsCtx, cancel := context.WithTimeout(context.Background(), 650*time.Millisecond)
-			if names, err := net.DefaultResolver.LookupAddr(dnsCtx, ip); err == nil && len(names) > 0 {
-				host["name"] = strings.TrimSuffix(names[0], ".")
-				host["name_source"] = "dns"
-			}
-			cancel()
-			if job.SNMP.Port > 0 {
-				if name, descr, objectID := discoverySNMP(job, ip); name != "" || descr != "" {
-					host["sys_descr"] = descr
-					host["sys_object_id"] = objectID
-					if host["name_source"] != "dns" && name != "" {
-						host["name"] = name
-						host["name_source"] = "snmp"
+			if err == nil {
+				pinger.Count = count
+				pinger.Timeout = timeout
+				pinger.Interval = 50 * time.Millisecond
+				pinger.SetPrivileged(true)
+				if err := pinger.Run(); err == nil {
+					st := pinger.Statistics()
+					if st.PacketsRecv > 0 {
+						host["alive"] = true
+						host["method"] = "icmp"
+						host["latency_ms"] = float64(st.AvgRtt.Microseconds()) / 1000
 					}
 				}
+			}
+
+			// Hosts that block ICMP can still answer SNMP or a common TCP port.
+			if host["alive"] == false && snmpEnabled {
+				snmpTried = true
+				if name, descr, objectID, ok := discoverySNMP(job, ip, retries, snmpTimeout); ok {
+					host["alive"] = true
+					host["method"] = "snmp"
+					snmpName, sysDescr, sysObjectID = name, descr, objectID
+				}
+			}
+			if host["alive"] == false && tcpFallback {
+				if port := discoveryTCP(ip, 300*time.Millisecond); port > 0 {
+					host["alive"] = true
+					host["method"] = "tcp"
+					host["tcp_port"] = port
+				}
+			}
+			if host["alive"] == false {
+				return
+			}
+
+			dnsName := ""
+			dnsCtx, cancel := context.WithTimeout(context.Background(), 650*time.Millisecond)
+			if names, err := net.DefaultResolver.LookupAddr(dnsCtx, ip); err == nil && len(names) > 0 {
+				dnsName = strings.TrimSuffix(names[0], ".")
+			}
+			cancel()
+			if !snmpTried && snmpEnabled {
+				if name, descr, objectID, ok := discoverySNMP(job, ip, retries, snmpTimeout); ok {
+					snmpName, sysDescr, sysObjectID = name, descr, objectID
+				}
+			}
+			name, source := chooseDiscoveryName(namePreference, ip, dnsName, snmpName)
+			host["name"] = name
+			host["name_source"] = source
+			if sysDescr != "" {
+				host["sys_descr"] = sysDescr
+			}
+			if sysObjectID != "" {
+				host["sys_object_id"] = sysObjectID
 			}
 			mu.Lock()
 			hosts = append(hosts, host)
@@ -590,9 +642,61 @@ func probeDiscovery(job agents.Job) agents.Result {
 	return agents.Result{OK: true, Data: map[string]any{"hosts": hosts, "scanned": len(ips)}}
 }
 
-func discoverySNMP(job agents.Job, ip string) (string, string, string) {
+func discoveryTCP(ip string, timeout time.Duration) int {
+	for _, port := range []int{22, 23, 80, 443, 3389, 8080, 8291, 8443, 9100} {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
+		if err == nil {
+			_ = conn.Close()
+			return port
+		}
+	}
+	return 0
+}
+
+func chooseDiscoveryName(preference, ip, dnsName, snmpName string) (string, string) {
+	rank := map[string]int{"dns": 0, "snmp": 1, "ip": 2}
+	tokens := strings.FieldsFunc(strings.ToLower(preference), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	nextRank := 0
+	seen := map[string]bool{}
+	for _, token := range tokens {
+		if _, known := rank[token]; known && !seen[token] {
+			rank[token] = nextRank
+			seen[token] = true
+			nextRank++
+		}
+	}
+	type candidate struct {
+		source string
+		name   string
+	}
+	candidates := []candidate{{"ip", ip}}
+	if dnsName != "" {
+		candidates = append(candidates, candidate{"dns", dnsName})
+	}
+	if snmpName != "" {
+		candidates = append(candidates, candidate{"snmp", snmpName})
+	}
+	best := candidates[0]
+	for _, c := range candidates[1:] {
+		if rank[c.source] < rank[best.source] {
+			best = c
+		}
+	}
+	return best.name, best.source
+}
+
+func discoverySNMP(job agents.Job, ip string, retries int, timeout time.Duration) (string, string, string, bool) {
 	profile := job.SNMP
-	g := &gosnmp.GoSNMP{Target: ip, Port: uint16(profile.Port), Transport: "udp", Timeout: 900 * time.Millisecond, Retries: 0}
+	port := profile.Port
+	if port <= 0 {
+		port = 161
+	}
+	if timeout < 900*time.Millisecond {
+		timeout = 900 * time.Millisecond
+	}
+	g := &gosnmp.GoSNMP{Target: ip, Port: uint16(port), Transport: "udp", Timeout: timeout, Retries: retries}
 	switch strings.ToLower(profile.Version) {
 	case "v1":
 		g.Version = gosnmp.Version1
@@ -600,7 +704,8 @@ func discoverySNMP(job agents.Job, ip string) (string, string, string) {
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		g.MsgFlags = gosnmp.AuthPriv
+		g.MsgFlags = snmpV3MsgFlags(profile.Security)
+		g.ContextName = profile.Context
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName: profile.User, AuthenticationProtocol: authProtocol(profile.AuthProto),
 			AuthenticationPassphrase: profile.AuthPass, PrivacyProtocol: privProtocol(profile.PrivProto),
@@ -611,14 +716,15 @@ func discoverySNMP(job agents.Job, ip string) (string, string, string) {
 		g.Community = profile.Community
 	}
 	if err := g.Connect(); err != nil {
-		return "", "", ""
+		return "", "", "", false
 	}
 	defer g.Conn.Close()
 	packet, err := g.Get([]string{"1.3.6.1.2.1.1.5.0", "1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.2.0"})
 	if err != nil || len(packet.Variables) < 3 {
-		return "", "", ""
+		return "", "", "", false
 	}
-	return snmpText(packet.Variables[0].Value), snmpText(packet.Variables[1].Value), snmpText(packet.Variables[2].Value)
+	return snmpText(packet.Variables[0].Value), snmpText(packet.Variables[1].Value),
+		snmpText(packet.Variables[2].Value), true
 }
 
 func snmpText(v any) string {
@@ -720,6 +826,17 @@ func unitSuffix(u string) string {
 		return u
 	}
 	return " " + u
+}
+
+func snmpV3MsgFlags(level string) gosnmp.SnmpV3MsgFlags {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "noauthnopriv", "noauth", "none":
+		return gosnmp.NoAuthNoPriv
+	case "authnopriv":
+		return gosnmp.AuthNoPriv
+	default:
+		return gosnmp.AuthPriv
+	}
 }
 
 func authProtocol(s string) gosnmp.SnmpV3AuthProtocol {

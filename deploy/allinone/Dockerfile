@@ -19,7 +19,8 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
-RUN apk add --no-cache ca-certificates tzdata iputils supervisor
+RUN apk add --no-cache ca-certificates tzdata iputils iproute2 supervisor \
+    && command -v ip >/dev/null
 
 WORKDIR /app
 COPY --from=backend /out/netmonitor-core /app/netmonitor-core
@@ -31,7 +32,10 @@ COPY deploy/allinone/supervisord.conf /etc/supervisord.conf
 COPY deploy/allinone/entrypoint.sh /entrypoint.sh
 
 RUN chmod +x /entrypoint.sh \
-    && mkdir -p /app/uploads/map-backgrounds /app/uploads/notification-sounds /app/reports /app/certs
+    && addgroup -S netmonitor \
+    && adduser -S -G netmonitor -u 1000 netmonitor \
+    && mkdir -p /app/uploads/map-backgrounds /app/uploads/notification-sounds /app/reports /app/certs \
+    && chown -R netmonitor:netmonitor /app/uploads /app/reports
 
 EXPOSE 80 1620/udp 5514/udp 8443
 HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=5 \

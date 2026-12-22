@@ -32,6 +32,8 @@ type scheduledNetwork struct {
 
 func (s *Server) StartBackground(ctx context.Context) {
 	s.startReportScheduler(ctx)
+	s.startRetentionLoop(ctx)
+	s.recoverOrphanRouterOSJobs(ctx)
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
@@ -315,6 +317,7 @@ func (s *Server) scanViaAgent(ctx context.Context, n scheduledNetwork, profile *
 			Version: profile.Version, Port: profile.Port, Community: profile.Community,
 			User: profile.V3User, Security: profile.V3SecLevel, AuthProto: profile.V3AuthProto,
 			AuthPass: profile.V3AuthPass, PrivProto: profile.V3PrivProto, PrivPass: profile.V3PrivPass,
+			Context: profile.V3Context,
 		}
 	}
 	job := agents.Job{

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gosnmp/gosnmp"
+	"github.com/netmonitor/netmonitor/internal/auth"
 )
 
 type neighborSuggestion struct {
@@ -46,6 +47,12 @@ func (s *Server) discoverLinks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "map_id is required")
 		return
 	}
+	user, _ := auth.UserFrom(r.Context())
+	if !s.canAccessMap(r.Context(), user, req.MapID) {
+		writeError(w, http.StatusForbidden, "sin acceso a este mapa")
+		return
+	}
+	allowedSet, restrictedDevices := s.allowedDeviceIDs(r.Context(), user)
 	// Every map device can be a link target via its MAC, but only devices with
 	// an SNMP profile can be polled. Filtering the whole result set by profile
 	// hid SNMP-less hosts from FDB/Q-BRIDGE correlation.
@@ -63,6 +70,9 @@ func (s *Server) discoverLinks(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var d neighborDevice
 		if rows.Scan(&d.ID, &d.Name, &d.IP, &d.MAC, &d.HasSNMP) == nil {
+			if restrictedDevices && !allowedSet[d.ID] {
+				continue
+			}
 			devices = append(devices, d)
 		}
 	}
@@ -143,7 +153,8 @@ func openSNMP(profile snmpProfileRow, target string) (*gosnmp.GoSNMP, error) {
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		g.MsgFlags = gosnmp.AuthPriv
+		g.MsgFlags = snmpV3MsgFlags(profile.V3SecLevel)
+		g.ContextName = profile.V3Context
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName:                 profile.V3User,
 			AuthenticationProtocol:   authProto(profile.V3AuthProto),

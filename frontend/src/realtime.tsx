@@ -81,6 +81,15 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const soundRef = useRef(soundEnabled)
   soundRef.current = soundEnabled
   const [sessionToken, setSessionToken] = useState<string | null>(() => getToken())
+  const refreshTimerRef = useRef<number | null>(null)
+
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) return
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null
+      setRefreshKey(k => k + 1)
+    }, 300)
+  }, [])
 
   const setSoundEnabled = useCallback((v: boolean) => {
     setSoundEnabledState(v)
@@ -145,18 +154,25 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           utter.rate = 1.02
           window.speechSynthesis.speak(utter)
         }
-        setRefreshKey(k => k + 1)
+        scheduleRefresh()
       }
-      if (msg.type === 'TRAP_RECEIVED' || msg.type === 'TRAP_SUPPRESSED') {
-        setRefreshKey(k => k + 1)
+      if (['TRAP_RECEIVED', 'TRAP_SUPPRESSED', 'EVENT_RECEIVED', 'DEVICE_STATE_PATCH', 'MAP_SUMMARY_PATCH', 'SUBMAP_SUMMARY_PATCH', 'LINK_METRICS_PATCH'].includes(msg.type)) {
+        scheduleRefresh()
       }
     }
-  }, [])
+  }, [scheduleRefresh])
 
   useEffect(() => {
     const onSession = () => setSessionToken(getToken())
     window.addEventListener('netmonitor:session', onSession)
     return () => window.removeEventListener('netmonitor:session', onSession)
+  }, [])
+
+  useEffect(() => () => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current)
+      refreshTimerRef.current = null
+    }
   }, [])
 
   useEffect(() => {

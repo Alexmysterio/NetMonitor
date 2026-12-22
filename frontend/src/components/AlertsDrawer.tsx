@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronUp, Clock3, MapPin, Radio } from 'lucide-react'
-import { apiGet, apiSend } from '../api'
+import { apiGet, apiSend, getUser } from '../api'
 import { useRealtime } from '../realtime'
 import type { EventItem, Outage } from '../types'
 import { Button, formatDuration, StatusBadge, timeAgo, timeHM } from '../ui'
@@ -20,6 +20,7 @@ export default function AlertsDrawer({
   const [events, setEvents] = useState<EventItem[]>([])
   const [acking, setAcking] = useState<string | null>(null)
   const { refreshKey } = useRealtime()
+  const canAck = getUser()?.role !== 'viewer'
 
   const load = async () => {
     try {
@@ -93,9 +94,9 @@ export default function AlertsDrawer({
                   <div className="outage-duration"><Clock3 size={12} /> {formatDuration(o.duration_sec)}</div>
                   <div className="outage-actions">
                     {o.map_id && o.map_id !== currentMapId && <button onClick={() => onNavigate(o.map_id)} title="Ir al mapa"><ArrowUpRight size={14} /></button>}
-                    <Button variant="secondary" size="sm" disabled={o.acknowledged || acking === o.id} onClick={() => acknowledge(o)}>
+                    {canAck && <Button variant="secondary" size="sm" disabled={o.acknowledged || acking === o.id} onClick={() => acknowledge(o)}>
                       <Check size={13} /> {o.acknowledged ? 'Reconocida' : 'Reconocer'}
-                    </Button>
+                    </Button>}
                   </div>
                 </div>
               ))}

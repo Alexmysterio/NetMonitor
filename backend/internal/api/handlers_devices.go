@@ -121,6 +121,11 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and primary_ip are required")
 		return
 	}
+	user, _ := auth.UserFrom(r.Context())
+	allowedProbeTypes := user.AllowedProbeTypes
+	if allowedProbeTypes == nil {
+		allowedProbeTypes = []string{}
+	}
 	if req.DeviceType == "" {
 		req.DeviceType = "generic"
 	}
@@ -168,8 +173,9 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 		SELECT $1, p.id, p.name, p.default_interval_sec, p.default_timeout_ms, p.default_down_retries, p.default_up_retries
 		FROM probes p JOIN device_types dt ON p.id = ANY(dt.probe_ids)
 		WHERE dt.name=$2
+		  AND (cardinality($3::text[]) = 0 OR p.probe_type = ANY($3::text[]))
 		ON CONFLICT DO NOTHING
-	`, id, req.DeviceType)
+	`, id, req.DeviceType, allowedProbeTypes)
 	for _, parent := range req.ParentIDs {
 		_, _ = s.pool.Exec(r.Context(), `INSERT INTO device_parents (device_id,parent_device_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, parent)
 	}
@@ -177,7 +183,7 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 	if req.CreatePing != nil {
 		createPing = *req.CreatePing
 	}
-	if createPing {
+	if createPing && probeTypeAllowed(user, "icmp") {
 		_, _ = s.pool.Exec(r.Context(), `
 			INSERT INTO device_services (device_id, probe_id, custom_name, interval_sec, timeout_ms, down_retries, up_retries)
 			SELECT $1, id, 'Ping', default_interval_sec, default_timeout_ms, default_down_retries, default_up_retries
@@ -229,9 +235,11 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 	services := []map[string]any{}
+	user, _ := auth.UserFrom(ctx)
 	srows, err := s.pool.Query(ctx, `
 		SELECT ds.id, ds.probe_id, p.name, p.probe_type, COALESCE(ds.custom_name,''), ds.status,
-		       ds.interval_sec, ds.timeout_ms, ds.down_retries, ds.is_critical, ds.is_enabled,
+		       ds.interval_sec, ds.timeout_ms, ds.down_retries, ds.up_retries,
+		       ds.is_critical, ds.affects_device_status, ds.is_enabled,
 		       COALESCE(ds.last_value,0), COALESCE(ds.last_output_message,''), COALESCE(p.unit,''),
 		       ds.last_check_at, COALESCE(ds.config_overrides::text,'{}')
 		FROM device_services ds JOIN probes p ON p.id=ds.probe_id
@@ -241,18 +249,25 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 		defer srows.Close()
 		for srows.Next() {
 			var sid, probeID, pname, ptype, customName, st, unit, msg, overrides string
-			var interval, timeout, retries int
-			var critical, enabled bool
+			var interval, timeout, retries, upRetries int
+			var critical, affects, enabled bool
 			var value float64
 			var lastCheck *time.Time
 			if srows.Scan(&sid, &probeID, &pname, &ptype, &customName, &st, &interval, &timeout, &retries,
-				&critical, &enabled, &value, &msg, &unit, &lastCheck, &overrides) == nil {
+				&upRetries, &critical, &affects, &enabled, &value, &msg, &unit, &lastCheck, &overrides) == nil {
+				if !probeTypeAllowed(user, ptype) {
+					continue
+				}
+				var config any
+				_ = json.Unmarshal([]byte(overrides), &config)
 				services = append(services, map[string]any{
 					"id": sid, "probe_id": probeID, "probe_name": pname, "probe_type": ptype,
 					"name": customName, "status": st, "status_text": statusText(st),
 					"interval_sec": interval, "timeout_ms": timeout, "down_retries": retries,
-					"is_critical": critical, "is_enabled": enabled, "last_value": value,
-					"last_output_message": msg, "unit": unit, "last_check_at": lastCheck,
+					"up_retries": upRetries, "is_critical": critical,
+					"affects_device_status": affects, "is_enabled": enabled,
+					"last_value": value, "last_output_message": msg, "unit": unit,
+					"last_check_at": lastCheck, "config_overrides": config,
 				})
 			}
 		}
@@ -440,6 +455,9 @@ func (s *Server) unacknowledgeDevice(w http.ResponseWriter, r *http.Request) {
 		UPDATE outages SET acknowledged=FALSE, acknowledged_by=NULL, acknowledged_at=NULL
 		WHERE device_id=$1 AND ended_at IS NULL
 	`, chi.URLParam(r, "id"))
+	if s.notifyUnack != nil {
+		s.notifyUnack(r.Context(), chi.URLParam(r, "id"))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
@@ -475,10 +493,13 @@ func (s *Server) pollNow(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFrom(r.Context())
 	rows, err := s.pool.Query(r.Context(), `
-		SELECT ds.id, p.name, p.probe_type, ds.status, ds.interval_sec, COALESCE(ds.last_output_message,''),
-		       ds.last_check_at, COALESCE(ds.last_value,0), COALESCE(p.unit,'')
+		SELECT ds.id, ds.probe_id, p.name, p.probe_type, COALESCE(ds.custom_name,''), ds.status,
+		       ds.interval_sec, ds.timeout_ms, ds.down_retries, ds.up_retries,
+		       ds.is_critical, ds.affects_device_status, ds.is_enabled,
+		       ds.last_check_at, COALESCE(ds.last_value,0), COALESCE(ds.last_output_message,''),
+		       COALESCE(p.unit,''), COALESCE(ds.config_overrides::text,'{}')
 		FROM device_services ds JOIN probes p ON p.id=ds.probe_id
-		WHERE ds.device_id=$1 ORDER BY p.name
+		WHERE ds.device_id=$1 ORDER BY p.name, ds.custom_name
 	`, chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -487,17 +508,28 @@ func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, pname, ptype, st, msg, unit string
-		var interval int
+		var id, probeID, pname, ptype, customName, st, msg, unit, overrides string
+		var interval, timeout, downRetries, upRetries int
+		var critical, affects, enabled bool
 		var value float64
 		var last *time.Time
-		if rows.Scan(&id, &pname, &ptype, &st, &interval, &msg, &last, &value, &unit) == nil {
+		if rows.Scan(&id, &probeID, &pname, &ptype, &customName, &st, &interval, &timeout,
+			&downRetries, &upRetries, &critical, &affects, &enabled, &last, &value,
+			&msg, &unit, &overrides) == nil {
 			if !probeTypeAllowed(user, ptype) {
 				continue
 			}
-			out = append(out, map[string]any{"id": id, "probe_name": pname, "probe_type": ptype,
-				"status": st, "status_text": statusText(st), "interval_sec": interval,
-				"last_output_message": msg, "last_check_at": last, "last_value": value, "unit": unit})
+			var config any
+			_ = json.Unmarshal([]byte(overrides), &config)
+			out = append(out, map[string]any{
+				"id": id, "probe_id": probeID, "probe_name": pname, "probe_type": ptype,
+				"name": customName, "status": st, "status_text": statusText(st),
+				"interval_sec": interval, "timeout_ms": timeout, "down_retries": downRetries,
+				"up_retries": upRetries, "is_critical": critical,
+				"affects_device_status": affects, "is_enabled": enabled,
+				"last_output_message": msg, "last_check_at": last, "last_value": value,
+				"unit": unit, "config_overrides": config,
+			})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": out})
@@ -509,6 +541,7 @@ type addServiceRequest struct {
 	IntervalSec   int    `json:"interval_sec"`
 	TimeoutMs     int    `json:"timeout_ms"`
 	DownRetries   int    `json:"down_retries"`
+	UpRetries     int    `json:"up_retries"`
 	IsCritical    *bool  `json:"is_critical"`
 	AffectsDevice *bool  `json:"affects_device_status"`
 	Config        any    `json:"config_overrides"`
@@ -522,7 +555,10 @@ func (s *Server) addService(w http.ResponseWriter, r *http.Request) {
 	}
 	user, _ := auth.UserFrom(r.Context())
 	var probeType string
-	_ = s.pool.QueryRow(r.Context(), `SELECT probe_type FROM probes WHERE id=$1`, req.ProbeID).Scan(&probeType)
+	if err := s.pool.QueryRow(r.Context(), `SELECT probe_type FROM probes WHERE id=$1`, req.ProbeID).Scan(&probeType); err != nil {
+		writeError(w, http.StatusBadRequest, "sonda no encontrada")
+		return
+	}
 	if !probeTypeAllowed(user, probeType) {
 		writeError(w, http.StatusForbidden, "sin permiso para este tipo de sonda")
 		return
@@ -535,6 +571,9 @@ func (s *Server) addService(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.DownRetries <= 0 {
 		req.DownRetries = 3
+	}
+	if req.UpRetries <= 0 {
+		req.UpRetries = 1
 	}
 	critical := true
 	if req.IsCritical != nil {
@@ -555,15 +594,105 @@ func (s *Server) addService(w http.ResponseWriter, r *http.Request) {
 	var id string
 	err := s.pool.QueryRow(r.Context(), `
 		INSERT INTO device_services (device_id, probe_id, custom_name, interval_sec, timeout_ms, down_retries,
-		 is_critical, affects_device_status, config_overrides)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) RETURNING id
+		 up_retries, is_critical, affects_device_status, config_overrides)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb) RETURNING id
 	`, chi.URLParam(r, "id"), req.ProbeID, name, req.IntervalSec, req.TimeoutMs, req.DownRetries,
-		critical, affects, string(overrides)).Scan(&id)
+		req.UpRetries, critical, affects, string(overrides)).Scan(&id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"success": true, "data": map[string]any{"id": id}})
+}
+
+type updateServiceRequest struct {
+	CustomName    *string `json:"custom_name"`
+	IntervalSec   *int    `json:"interval_sec"`
+	TimeoutMs     *int    `json:"timeout_ms"`
+	DownRetries   *int    `json:"down_retries"`
+	UpRetries     *int    `json:"up_retries"`
+	IsCritical    *bool   `json:"is_critical"`
+	AffectsDevice *bool   `json:"affects_device_status"`
+	IsEnabled     *bool   `json:"is_enabled"`
+	Config        any     `json:"config_overrides"`
+}
+
+func (s *Server) updateService(w http.ResponseWriter, r *http.Request) {
+	var req updateServiceRequest
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	deviceID := chi.URLParam(r, "id")
+	serviceID := chi.URLParam(r, "serviceID")
+	if req.IntervalSec != nil && *req.IntervalSec <= 0 {
+		writeError(w, http.StatusBadRequest, "interval_sec debe ser mayor que 0")
+		return
+	}
+	if req.TimeoutMs != nil && *req.TimeoutMs <= 0 {
+		writeError(w, http.StatusBadRequest, "timeout_ms debe ser mayor que 0")
+		return
+	}
+	if req.DownRetries != nil && *req.DownRetries <= 0 {
+		writeError(w, http.StatusBadRequest, "down_retries debe ser mayor que 0")
+		return
+	}
+	if req.UpRetries != nil && *req.UpRetries <= 0 {
+		writeError(w, http.StatusBadRequest, "up_retries debe ser mayor que 0")
+		return
+	}
+	user, _ := auth.UserFrom(r.Context())
+	var probeType string
+	err := s.pool.QueryRow(r.Context(), `
+		SELECT p.probe_type
+		FROM device_services ds JOIN probes p ON p.id=ds.probe_id
+		WHERE ds.id=$1 AND ds.device_id=$2
+	`, serviceID, deviceID).Scan(&probeType)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "sonda del dispositivo no encontrada")
+		return
+	}
+	if !probeTypeAllowed(user, probeType) {
+		writeError(w, http.StatusForbidden, "sin permiso para este tipo de sonda")
+		return
+	}
+	var customName any
+	if req.CustomName != nil {
+		customName = strings.TrimSpace(*req.CustomName)
+	}
+	var configJSON any
+	if req.Config != nil {
+		encoded, err := json.Marshal(req.Config)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "config_overrides inválido")
+			return
+		}
+		configJSON = string(encoded)
+	}
+	tag, err := s.pool.Exec(r.Context(), `
+		UPDATE device_services SET
+		 custom_name=COALESCE($3,custom_name),
+		 interval_sec=COALESCE($4,interval_sec),
+		 timeout_ms=COALESCE($5,timeout_ms),
+		 down_retries=COALESCE($6,down_retries),
+		 up_retries=COALESCE($7,up_retries),
+		 is_critical=COALESCE($8,is_critical),
+		 affects_device_status=COALESCE($9,affects_device_status),
+		 is_enabled=COALESCE($10,is_enabled),
+		 config_overrides=CASE WHEN $11::jsonb IS NULL THEN config_overrides ELSE $11::jsonb END,
+		 updated_at=NOW()
+		WHERE id=$1 AND device_id=$2
+	`, serviceID, deviceID, customName, req.IntervalSec, req.TimeoutMs, req.DownRetries,
+		req.UpRetries, req.IsCritical, req.AffectsDevice, req.IsEnabled, configJSON)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "sonda del dispositivo no encontrada")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
 type ensureProbeRequest struct {
@@ -639,21 +768,21 @@ func (s *Server) ensureDeviceProbe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	created, err := ensureDefaultProbe(r.Context(), s.pool, deviceID, method, req.TCPPort)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if onlyDefaultPing && method != "icmp" {
-		// Keep the ICMP history but let the discovered protocol decide the
-		// device status.
+		// Disable the old ping only after the replacement probe was created,
+		// so an invalid TCP port or missing probe cannot leave the device
+		// without any probe affecting its status.
 		_, _ = s.pool.Exec(r.Context(), `
 			UPDATE device_services ds
 			SET is_critical=false, affects_device_status=false
 			FROM probes p
 			WHERE ds.probe_id=p.id AND ds.device_id=$1 AND p.probe_type='icmp'
 		`, deviceID)
-	}
-
-	created, err := ensureDefaultProbe(r.Context(), s.pool, deviceID, method, req.TCPPort)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{
 		"created": created, "method": method,

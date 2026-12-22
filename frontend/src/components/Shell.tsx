@@ -6,7 +6,6 @@ import {
   Bell,
   Boxes,
   Check,
-  ChevronRight,
   CircleDot,
   Cpu,
   Database,
@@ -15,7 +14,7 @@ import {
   LineChart,
   ListChecks,
   LogOut,
-  Map as MapIcon,
+  Menu,
   Plus,
   Radar,
   Radio,
@@ -40,6 +39,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [maps, setMaps] = useState<MapInfo[]>([])
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
   const [newMapOpen, setNewMapOpen] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [mapName, setMapName] = useState('')
   const [mapParent, setMapParent] = useState('')
   const [saving, setSaving] = useState(false)
@@ -51,6 +51,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const location = useLocation()
   const { connected, toasts, dismissToast, soundEnabled, setSoundEnabled, refreshKey } = useRealtime()
   const user = getUser()
+  const canEdit = user?.role !== 'viewer'
   const activeOutages = summary?.active_outages ?? 0
   const activeOutagesUnack = summary?.active_outages_unacknowledged ?? activeOutages
 
@@ -77,6 +78,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (refreshKey) void load()
   }, [refreshKey])
+
+  useEffect(() => {
+    setMobileNavOpen(false)
+  }, [location.pathname])
 
   useEffect(() => {
     const reload = () => {
@@ -209,7 +214,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className={`app-shell ${location.pathname.startsWith('/maps/') ? 'has-map' : ''}`}>
-      <aside className="sidebar">
+      <aside className={`sidebar ${mobileNavOpen ? 'mobile-open' : ''}`}>
         <div className="brand">
           <div className="brand-mark">
             <span className="brand-node n1" />
@@ -223,6 +228,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <div className="brand-sub">Visual NOC</div>
           </div>
           <span className={`conn-dot ${connected ? 'on' : 'off'}`} title={connected ? 'Tiempo real conectado' : 'Reconectando…'} />
+          <IconButton className="sidebar-close" label="Cerrar navegación" onClick={() => setMobileNavOpen(false)}><X size={15} /></IconButton>
         </div>
 
         <nav className="side-nav">
@@ -304,10 +310,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <IconButton label="Cerrar sesión" onClick={() => { clearSession(); navigate('/login') }}><LogOut size={16} /></IconButton>
         </div>
       </aside>
+      {mobileNavOpen && <div className="sidebar-mobile-backdrop" onClick={() => setMobileNavOpen(false)} />}
 
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
+            <IconButton className="mobile-menu-btn" label="Abrir navegación" onClick={() => setMobileNavOpen(true)}><Menu size={19} /></IconButton>
             <div className="topbar-title">
               <LayoutDashboard size={17} />
               <span>{pageTitle()}</span>
@@ -342,7 +350,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </div>
 
       <div className="toast-stack">
-        {toasts.length > 1 && <button className="toast-ack-all" onClick={acknowledgeAll}><Check size={13} /> Reconocer visibles ({toasts.filter(t => t.deviceId).length})</button>}
+        {canEdit && toasts.length > 1 && <button className="toast-ack-all" onClick={acknowledgeAll}><Check size={13} /> Reconocer visibles ({toasts.filter(t => t.deviceId).length})</button>}
         {toasts.map(t => (
           <div key={t.id} className={`toast toast-${t.severity}`}>
             <div className="toast-icon">{t.severity === 'critical' ? <ShieldAlert size={18} /> : <AlertTriangle size={18} />}</div>
@@ -350,7 +358,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <b>{t.title}</b>
               <span>{t.message}</span>
               <div className="toast-actions">
-                {t.deviceId && <button onClick={() => acknowledgeToast(t)}><Check size={12} /> Ack</button>}
+                {canEdit && t.deviceId && <button onClick={() => acknowledgeToast(t)}><Check size={12} /> Ack</button>}
                 {t.mapId && <button onClick={() => { navigate(`/maps/${t.mapId}`); dismissToast(t.id) }}>Abrir mapa</button>}
               </div>
             </div>

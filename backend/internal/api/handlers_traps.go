@@ -33,19 +33,36 @@ func (s *Server) listTraps(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.pool.Query(r.Context(), `
 		SELECT t.id, t.at, COALESCE(host(t.source_ip),''), COALESCE(t.device_id::text,''),
-		       COALESCE(d.name,''), COALESCE(t.map_id::text,''), COALESCE(m.name,''),
+		       COALESCE(d.name,''), COALESCE(m.id::text,''), COALESCE(m.name,''),
 		       t.trap_oid, t.trap_name, t.severity, t.event_type, t.message, t.version,
 		       t.variables::text, t.suppressed, COALESCE(t.root_cause_device_id::text,''),
 		       COALESCE(rc.name,''), COALESCE(t.matched_rule_id::text,''), COALESCE(tr.name,'')
 		FROM snmp_traps t
 		LEFT JOIN devices d ON d.id=t.device_id
-		LEFT JOIN maps m ON m.id=t.map_id
+		LEFT JOIN LATERAL (
+			SELECT me.map_id
+			FROM map_elements me
+			JOIN maps lm ON lm.id=me.map_id
+			WHERE $3::uuid[] IS NOT NULL
+			  AND t.device_id IS NOT NULL
+			  AND me.device_id=t.device_id
+			  AND me.map_id = ANY($3::uuid[])
+			ORDER BY (me.map_id IS NOT DISTINCT FROM t.map_id) DESC, me.created_at, lm.name, me.map_id
+			LIMIT 1
+		) allowed_me ON TRUE
+		LEFT JOIN maps m ON m.id = CASE
+			WHEN $3::uuid[] IS NULL THEN t.map_id
+			ELSE COALESCE(allowed_me.map_id, t.map_id)
+		END
 		LEFT JOIN devices rc ON rc.id=t.root_cause_device_id
 		LEFT JOIN trap_rules tr ON tr.id=t.matched_rule_id
 		WHERE ($1='' OR t.severity=$1)
 		  AND ($2='' OR t.device_id=$2::uuid)
-		  AND ($3::uuid[] IS NULL OR t.map_id = ANY($3::uuid[]))
-		  AND ($4::uuid[] IS NULL OR t.device_id = ANY($4::uuid[]))
+		  AND ($3::uuid[] IS NULL OR (
+		       (t.device_id IS NOT NULL AND allowed_me.map_id IS NOT NULL)
+		       OR (t.device_id IS NULL AND t.map_id = ANY($3::uuid[]))
+		  ))
+		  AND ($4::uuid[] IS NULL OR (t.device_id IS NOT NULL AND t.device_id = ANY($4::uuid[])))
 		ORDER BY t.at DESC LIMIT $5
 	`, severity, deviceID, mapArg, deviceArg, limit)
 	if err != nil {
@@ -108,6 +125,18 @@ func (s *Server) getTrap(w http.ResponseWriter, r *http.Request) {
 	if deviceID == "" && mapID == "" && user.Role != "admin" && (user.RestrictMaps || user.RestrictDevices || user.RestrictGroups) {
 		writeError(w, http.StatusForbidden, "sin acceso a este trap")
 		return
+	}
+	if deviceID != "" && user.Role != "admin" && user.RestrictMaps {
+		allowedMaps, _ := s.allowedMapIDs(r.Context(), user)
+		if mapID == "" || !allowedMaps[mapID] {
+			mapID, mapName = "", ""
+			_ = s.pool.QueryRow(r.Context(), `
+				SELECT me.map_id::text, m.name
+				FROM map_elements me JOIN maps m ON m.id=me.map_id
+				WHERE me.device_id=$1 AND me.map_id = ANY($2::uuid[])
+				ORDER BY me.created_at, m.name, me.map_id LIMIT 1
+			`, deviceID, stringSetKeys(allowedMaps)).Scan(&mapID, &mapName)
+		}
 	}
 	var vars, rawObj any
 	_ = json.Unmarshal([]byte(variables), &vars)
@@ -277,7 +306,7 @@ func (s *Server) getTrapSettings(w http.ResponseWriter, r *http.Request) {
 		community = ""
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{
-		"community": community, "has_community": hasCommunity, "requires_restart": true,
+		"community": community, "has_community": hasCommunity, "requires_restart": false,
 	}})
 }
 
@@ -297,7 +326,7 @@ func (s *Server) setTrapSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"requires_restart": true}})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"requires_restart": false}})
 }
 
 func (s *Server) testTrap(w http.ResponseWriter, r *http.Request) {

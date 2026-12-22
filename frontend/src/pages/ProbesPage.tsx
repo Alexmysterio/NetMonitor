@@ -24,7 +24,7 @@ import {
   Trash2,
   Wifi,
 } from 'lucide-react'
-import { apiGet, apiSend } from '../api'
+import { apiGet, apiSend, getUser } from '../api'
 import { confirmAction } from '../confirm'
 import type { Device, FunctionDef, MapInfo, Probe } from '../types'
 import { Button, EmptyState, Field, Modal, Spinner } from '../ui'
@@ -89,6 +89,7 @@ function MibTreeNode({ node, depth, selected, onSelect }: { node: any; depth: nu
 }
 
 export default function ProbesPage() {
+  const canEdit = getUser()?.role !== 'viewer'
   const [probes, setProbes] = useState<Probe[]>([])
   const [functions, setFunctions] = useState<FunctionDef[]>([])
   const [loading, setLoading] = useState(true)
@@ -111,6 +112,7 @@ export default function ProbesPage() {
   const [probeOpen, setProbeOpen] = useState(false)
   const [probeEditing, setProbeEditing] = useState<Probe | null>(null)
   const [fnOpen, setFnOpen] = useState(false)
+  const [fnEditing, setFnEditing] = useState<FunctionDef | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [form, setForm] = useState({
@@ -210,14 +212,26 @@ export default function ProbesPage() {
     }
   }
 
-  const createFunction = async () => {
+  const openFunctionModal = (fn?: FunctionDef) => {
+    setError('')
+    setFnEditing(fn || null)
+    setFnForm(fn
+      ? { name: fn.name, description: fn.description || '', expression: fn.expression_code || '', unit: fn.unit || '' }
+      : { name: '', description: '', expression: '', unit: '%' })
+    setFnOpen(true)
+  }
+
+  const saveFunction = async () => {
     setError('')
     setSaving(true)
     try {
-      await apiSend('/functions', 'POST', {
+      const payload = {
         name: fnForm.name, description: fnForm.description, expression_code: fnForm.expression, unit: fnForm.unit,
-      })
+      }
+      if (fnEditing) await apiSend(`/functions/${fnEditing.id}`, 'PUT', payload)
+      else await apiSend('/functions', 'POST', payload)
       setFnOpen(false)
+      setFnEditing(null)
       setFnForm({ name: '', description: '', expression: '', unit: '%' })
       await load()
     } catch (e) {
@@ -225,6 +239,14 @@ export default function ProbesPage() {
     } finally {
       setSaving(false)
     }
+  }
+
+  const deleteFunction = async (fn: FunctionDef) => {
+    if (!await confirmAction(`¿Eliminar la función "${fn.name}"? Las etiquetas y sondas que la usen dejarán de resolverla.`)) return
+    try {
+      await apiSend(`/functions/${fn.id}`, 'DELETE')
+      await load()
+    } catch (e) { setError((e as Error).message) }
   }
 
   const insertDsl = (snippet: string) => {
@@ -244,6 +266,7 @@ export default function ProbesPage() {
 
   const createFunctionFromMib = (obj: MibObject) => {
     setMibSelected(obj)
+    setFnEditing(null)
     setFnForm({
       name: mibFunctionName(obj.name), description: `${obj.module} · ${obj.name}`,
       expression: `oid("${obj.oid.endsWith('.0') ? obj.oid : obj.oid + '.0'}")`, unit: '',
@@ -310,8 +333,10 @@ export default function ProbesPage() {
           <p className="page-subtitle">Plantillas de chequeo reutilizables y expresiones SNMP estilo The Dude.</p>
         </div>
         <div className="page-head-actions">
-          <Button variant="secondary" onClick={() => { setError(''); setFnOpen(true) }}><Braces size={15} /> Nueva función</Button>
-          <Button variant="primary" onClick={() => openProbeModal()}><Plus size={15} /> Nueva sonda</Button>
+          {canEdit && <>
+            <Button variant="secondary" onClick={() => openFunctionModal()}><Braces size={15} /> Nueva función</Button>
+            <Button variant="primary" onClick={() => openProbeModal()}><Plus size={15} /> Nueva sonda</Button>
+          </>}
         </div>
       </div>
 
@@ -346,10 +371,10 @@ export default function ProbesPage() {
                   {p.error_expression && <div><span>ERR</span><code>{p.error_expression}</code></div>}
                 </div>
               )}
-              <div className="probe-card-actions">
+              {canEdit && <div className="probe-card-actions">
                 <Button variant="secondary" size="sm" onClick={() => openProbeModal(p)}><Pencil size={13} /> Editar</Button>
                 {!p.is_builtin && <Button variant="danger" size="sm" onClick={() => deleteProbe(p)}><Trash2 size={13} /></Button>}
-              </div>
+              </div>}
             </div>
           ))}
           {!probes.length && <EmptyState title="Sin sondas" message="Crea la primera sonda de monitorización." icon={<Activity size={24} />} />}
@@ -361,6 +386,10 @@ export default function ProbesPage() {
               <div className="function-head"><span className="fn-name">ƒ {f.name}()</span>{f.unit && <span className="unit-chip">{f.unit}</span>}{f.is_builtin && <span className="builtin-pill">Built-in</span>}</div>
               <p>{f.description || 'Función personalizada.'}</p>
               <pre>{f.expression_code}</pre>
+              {canEdit && <div className="probe-card-actions">
+                <Button variant="secondary" size="sm" onClick={() => openFunctionModal(f)}><Pencil size={13} /> Editar</Button>
+                {!f.is_builtin && <Button variant="danger" size="sm" onClick={() => void deleteFunction(f)}><Trash2 size={13} /></Button>}
+              </div>}
             </div>
           ))}
           {!functions.length && <EmptyState title="Sin funciones" message="Añade funciones DSL para reutilizar en etiquetas y sondas." icon={<Code2 size={24} />} />}
@@ -395,11 +424,11 @@ export default function ProbesPage() {
                   <div className="mono mib-oid">{mibSelected.oid}</div>
                   <div className="mib-chips"><span>{mibSelected.syntax}</span><span>{mibSelected.access}</span></div>
                   <p>{mibSelected.description || 'Sin descripción en la MIB.'}</p>
-                  <div className="mib-actions">
+                  {canEdit && <div className="mib-actions">
                     <Button variant="secondary" size="sm" onClick={() => createFunctionFromMib(mibSelected)}><Braces size={13} /> Crear función</Button>
                     <Button variant="secondary" size="sm" onClick={() => createProbeFromMib(mibSelected)}><Activity size={13} /> Crear sonda</Button>
                     <Button variant="primary" size="sm" onClick={() => openMibLabel(mibSelected)}><Plus size={13} /> Añadir a etiqueta</Button>
-                  </div>
+                  </div>}
                 </>
               ) : (
                 <EmptyState title="Selecciona un objeto" message="Explora el árbol o busca un OID para crear funciones, sondas o etiquetas." icon={<BookOpen size={22} />} />
@@ -425,10 +454,10 @@ export default function ProbesPage() {
           <textarea className="input textarea mono" rows={4} value={form.config} onChange={e => setForm({ ...form, config: e.target.value })} />
         </Field>
         <div className="expr-grid">
-          <Field label="Disponibilidad (available)" hint="Si devuelve false o vacío, la sonda pasa a caída."><input className="input mono" value={form.available} onChange={e => setForm({ ...form, available: e.target.value })} placeholder='oid("1.3.6.1.2.1.1.3.0") > 0' /></Field>
-          <Field label="Valor a graficar"><input className="input mono" value={form.valueExpr} onChange={e => setForm({ ...form, valueExpr: e.target.value })} placeholder='oid("1.3.6.1.4.1...")' /></Field>
-          <Field label="Expresión de advertencia"><input className="input mono" value={form.warning} onChange={e => setForm({ ...form, warning: e.target.value })} placeholder='if(oid("...") > 80, "CPU alta", "")' /></Field>
-          <Field label="Expresión de error"><input className="input mono" value={form.errorExpr} onChange={e => setForm({ ...form, errorExpr: e.target.value })} placeholder='if(oid("...") > 95, "CPU crítica", "")' /></Field>
+          <Field label="Disponibilidad (available)" hint="Si devuelve false o vacío, la sonda pasa a caída. Admite RTT, Value, Loss, Status, Message y oid()."><input className="input mono" value={form.available} onChange={e => setForm({ ...form, available: e.target.value })} placeholder='RTT < 200 && Status == "up"' /></Field>
+          <Field label="Valor a graficar" hint="Número o expresión con Value, RTT, Loss, oid()…"><input className="input mono" value={form.valueExpr} onChange={e => setForm({ ...form, valueExpr: e.target.value })} placeholder='oid("1.3.6.1.4.1...")' /></Field>
+          <Field label="Expresión de advertencia"><input className="input mono" value={form.warning} onChange={e => setForm({ ...form, warning: e.target.value })} placeholder='if(RTT > 150, "Latencia alta", "")' /></Field>
+          <Field label="Expresión de error"><input className="input mono" value={form.errorExpr} onChange={e => setForm({ ...form, errorExpr: e.target.value })} placeholder='if(Loss >= 50, "Pérdida total", "")' /></Field>
         </div>
 
         <div className="dsl-builder">
@@ -456,7 +485,7 @@ export default function ProbesPage() {
         {error && <div className="form-error">{error}</div>}
       </Modal>
 
-      <Modal open={fnOpen} onClose={() => setFnOpen(false)} title="Nueva función DSL" subtitle="Se podrá usar como [nombre()] en etiquetas y sondas." footer={<><Button variant="ghost" onClick={() => setFnOpen(false)}>Cancelar</Button><Button variant="primary" onClick={createFunction} disabled={saving}>{saving ? 'Creando…' : 'Crear función'}</Button></>}>
+      <Modal open={fnOpen} onClose={() => { setFnOpen(false); setFnEditing(null) }} title={fnEditing ? 'Editar función DSL' : 'Nueva función DSL'} subtitle="Se podrá usar como [nombre()] en etiquetas y sondas." footer={<><Button variant="ghost" onClick={() => { setFnOpen(false); setFnEditing(null) }}>Cancelar</Button><Button variant="primary" onClick={saveFunction} disabled={saving}>{saving ? 'Guardando…' : fnEditing ? 'Guardar cambios' : 'Crear función'}</Button></>}>
         <div className="form-grid two">
           <Field label="Nombre" hint="Sin paréntesis ni espacios."><input className="input mono" value={fnForm.name} onChange={e => setFnForm({ ...fnForm, name: e.target.value })} placeholder="temp_chasis" autoFocus /></Field>
           <Field label="Unidad"><input className="input" value={fnForm.unit} onChange={e => setFnForm({ ...fnForm, unit: e.target.value })} /></Field>

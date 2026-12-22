@@ -196,12 +196,12 @@ func (s *Server) listSLAClients(w http.ResponseWriter, r *http.Request) {
 }
 
 type slaClientRequest struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	DeviceIDs   []string `json:"device_ids"`
-	MapIDs      []string `json:"map_ids"`
-	Tags        []string `json:"tags"`
-	TargetPct   float64  `json:"target_pct"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	DeviceIDs   *[]string `json:"device_ids"`
+	MapIDs      *[]string `json:"map_ids"`
+	Tags        *[]string `json:"tags"`
+	TargetPct   float64   `json:"target_pct"`
 }
 
 func normalizeClient(req *slaClientRequest) bool {
@@ -211,16 +211,24 @@ func normalizeClient(req *slaClientRequest) bool {
 	if req.TargetPct <= 0 || req.TargetPct > 100 {
 		req.TargetPct = 99.5
 	}
-	if req.DeviceIDs == nil {
-		req.DeviceIDs = []string{}
-	}
-	if req.MapIDs == nil {
-		req.MapIDs = []string{}
-	}
-	if req.Tags == nil {
-		req.Tags = []string{}
-	}
 	return true
+}
+
+func clientListValue(v *[]string) []string {
+	if v == nil || *v == nil {
+		return []string{}
+	}
+	return *v
+}
+
+func clientListUpdateArg(v *[]string) any {
+	if v == nil {
+		return nil
+	}
+	if *v == nil {
+		return []string{}
+	}
+	return *v
 }
 
 func (s *Server) createSLAClient(w http.ResponseWriter, r *http.Request) {
@@ -233,7 +241,8 @@ func (s *Server) createSLAClient(w http.ResponseWriter, r *http.Request) {
 	err := s.pool.QueryRow(r.Context(), `
 		INSERT INTO sla_clients (name, description, device_ids, map_ids, tags, target_pct)
 		VALUES ($1,$2,$3,$4,$5,$6) RETURNING id
-	`, strings.TrimSpace(req.Name), req.Description, req.DeviceIDs, req.MapIDs, req.Tags, req.TargetPct).Scan(&id)
+	`, strings.TrimSpace(req.Name), req.Description, clientListValue(req.DeviceIDs),
+		clientListValue(req.MapIDs), clientListValue(req.Tags), req.TargetPct).Scan(&id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -247,11 +256,17 @@ func (s *Server) updateSLAClient(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name es obligatorio")
 		return
 	}
+	deviceArg := clientListUpdateArg(req.DeviceIDs)
+	mapArg := clientListUpdateArg(req.MapIDs)
+	tagsArg := clientListUpdateArg(req.Tags)
 	tag, err := s.pool.Exec(r.Context(), `
-		UPDATE sla_clients SET name=$2, description=$3, device_ids=$4, map_ids=$5, tags=$6,
+		UPDATE sla_clients SET name=$2, description=$3,
+		       device_ids=CASE WHEN $4::uuid[] IS NULL THEN device_ids ELSE $4::uuid[] END,
+		       map_ids=CASE WHEN $5::uuid[] IS NULL THEN map_ids ELSE $5::uuid[] END,
+		       tags=CASE WHEN $6::text[] IS NULL THEN tags ELSE $6::text[] END,
 		       target_pct=$7, updated_at=NOW() WHERE id=$1
-	`, chi.URLParam(r, "id"), strings.TrimSpace(req.Name), req.Description, req.DeviceIDs,
-		req.MapIDs, req.Tags, req.TargetPct)
+	`, chi.URLParam(r, "id"), strings.TrimSpace(req.Name), req.Description,
+		deviceArg, mapArg, tagsArg, req.TargetPct)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -653,6 +668,28 @@ func (s *Server) loadReportStorage(ctx context.Context) reports.StorageConfig {
 	return cfg
 }
 
+func resolveReportLocalPath(reportDir, requested string) (string, error) {
+	if strings.TrimSpace(reportDir) == "" {
+		reportDir = "./reports"
+	}
+	if strings.TrimSpace(requested) == "" {
+		requested = reportDir
+	}
+	base, err := filepath.Abs(reportDir)
+	if err != nil {
+		return "", fmt.Errorf("REPORT_DIR inválido")
+	}
+	target, err := filepath.Abs(requested)
+	if err != nil {
+		return "", fmt.Errorf("ruta local inválida")
+	}
+	rel, err := filepath.Rel(base, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("la ruta local debe estar dentro de REPORT_DIR")
+	}
+	return target, nil
+}
+
 func (s *Server) getReportStorage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.loadReportStorage(r.Context())
 	secretSet := cfg.SecretKey != ""
@@ -678,11 +715,9 @@ func (s *Server) setReportStorage(w http.ResponseWriter, r *http.Request) {
 		req.Path = s.cfg.ReportDir
 	}
 	if req.Type == "local" {
-		base, _ := filepath.Abs(s.cfg.ReportDir)
-		target, _ := filepath.Abs(req.Path)
-		rel, err := filepath.Rel(base, target)
-		if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-			writeError(w, http.StatusBadRequest, "la ruta local debe estar dentro de REPORT_DIR")
+		target, err := resolveReportLocalPath(s.cfg.ReportDir, req.Path)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		req.Path = target
@@ -716,14 +751,9 @@ func (s *Server) testReportStorage(w http.ResponseWriter, r *http.Request) {
 			req.SecretKey = cfg.SecretKey
 		}
 		if req.Type == "local" {
-			if req.Path == "" {
-				req.Path = s.cfg.ReportDir
-			}
-			base, _ := filepath.Abs(s.cfg.ReportDir)
-			target, _ := filepath.Abs(req.Path)
-			rel, relErr := filepath.Rel(base, target)
-			if relErr != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-				writeError(w, http.StatusBadRequest, "la ruta local debe estar dentro de REPORT_DIR")
+			target, err := resolveReportLocalPath(s.cfg.ReportDir, req.Path)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
 			req.Path = target

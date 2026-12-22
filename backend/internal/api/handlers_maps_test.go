@@ -28,3 +28,35 @@ func TestMapSummaryLabelIncludesAcknowledged(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestManagedBackgroundFilename(t *testing.T) {
+	cases := map[string]string{
+		"/map-backgrounds/map-sede-123.png": "map-sede-123.png",
+		"https://example.com/bg.png":        "",
+		"/map-backgrounds/../secret.png":    "",
+		"/map-backgrounds/nested/file.png":  "",
+	}
+	for input, want := range cases {
+		if got := managedBackgroundFilename(input); got != want {
+			t.Errorf("managedBackgroundFilename(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestLinkMasterAllowedOnlyEndpoints(t *testing.T) {
+	if !linkMasterAllowed("", "source-device", "target-device") {
+		t.Fatal("empty master should be allowed for simple links")
+	}
+	if !linkMasterAllowed("source-device", "source-device", "target-device") {
+		t.Fatal("source device must be accepted as master")
+	}
+	if !linkMasterAllowed("target-device", "source-device", "target-device") {
+		t.Fatal("target device must be accepted as master")
+	}
+	if linkMasterAllowed("other-device", "source-device", "target-device") {
+		t.Fatal("a device outside the link endpoints must not be accepted as master")
+	}
+	if linkMasterAllowed("source-device", "", "") {
+		t.Fatal("a master cannot be accepted when the link has no device endpoints")
+	}
+}

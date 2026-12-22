@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/netmonitor/netmonitor/internal/auth"
 	"github.com/netmonitor/netmonitor/internal/mib"
 )
 
@@ -259,11 +260,20 @@ func (s *Server) mibObjectToLabel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "oid, map_id y element_id son obligatorios")
 		return
 	}
+	user, _ := auth.UserFrom(r.Context())
+	if !s.canAccessMap(r.Context(), user, req.MapID) {
+		writeError(w, http.StatusForbidden, "sin acceso a este mapa")
+		return
+	}
 	var deviceID string
 	if err := s.pool.QueryRow(r.Context(), `
 		SELECT COALESCE(device_id::text,'') FROM map_elements WHERE id=$1 AND map_id=$2
 	`, req.ElementID, req.MapID).Scan(&deviceID); err != nil || deviceID == "" {
 		writeError(w, http.StatusBadRequest, "el elemento no existe o no es un dispositivo")
+		return
+	}
+	if !s.canAccessDevice(r.Context(), user, deviceID) {
+		writeError(w, http.StatusForbidden, "sin acceso a este dispositivo")
 		return
 	}
 	name := mibFunctionName(req.Name)

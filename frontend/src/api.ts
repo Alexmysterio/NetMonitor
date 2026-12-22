@@ -54,7 +54,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     if (!location.pathname.startsWith('/login')) location.href = '/login'
   }
   const text = await res.text()
-  let data: any = null
+  let data: any
   try {
     data = text ? JSON.parse(text) : null
   } catch {

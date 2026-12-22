@@ -623,7 +623,7 @@ function MapView() {
               </>
             )}
             <IconButton label={showSnmpTraffic ? 'Ocultar tráfico SNMP' : 'Mostrar tráfico SNMP'} onClick={() => setShowSnmpTraffic(!showSnmpTraffic)} className={showSnmpTraffic ? 'is-on' : ''}><Activity size={16} /></IconButton>
-            <IconButton label="Ajustes del mapa" onClick={openMapSettings}><Settings size={16} /></IconButton>
+            {canEdit && <IconButton label="Ajustes del mapa" onClick={openMapSettings}><Settings size={16} /></IconButton>}
             <IconButton label="Centrar mapa" onClick={() => fitView({ padding: 0.18, maxZoom: 1.05, duration: 400 })}><Crosshair size={16} /></IconButton>
             <IconButton label="Exportar mapa" onClick={() => setExportOpen(true)}><Download size={16} /></IconButton>
             <IconButton label={noc ? 'Salir de Modo NOC' : 'Modo NOC'} onClick={() => setNoc(!noc)} className={noc ? 'is-on' : ''}>
@@ -763,6 +763,7 @@ function MapView() {
           onRefresh={refreshAfterChange}
           onNavigate={id => navigate(`/maps/${id}`)}
           refreshKey={refreshKey}
+          readOnly={!canEdit}
         />
       )}
 

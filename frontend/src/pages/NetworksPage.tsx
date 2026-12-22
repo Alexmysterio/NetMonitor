@@ -15,7 +15,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
-import { apiGet, apiSend } from '../api'
+import { apiGet, apiSend, getUser } from '../api'
 import { confirmAction } from '../confirm'
 import type {
   AddressList,
@@ -44,6 +44,7 @@ const EMPTY_NETWORK = {
 }
 
 export default function NetworksPage() {
+  const canEdit = getUser()?.role !== 'viewer'
   const [tab, setTab] = useState<'networks' | 'lists'>('networks')
   const [networks, setNetworks] = useState<DiscoveryNetwork[]>([])
   const [lists, setLists] = useState<AddressList[]>([])
@@ -257,9 +258,9 @@ export default function NetworksPage() {
           <p className="page-subtitle">Descubrimiento programado, desde agentes remotos y listas de IP/CIDR reutilizables.</p>
         </div>
         <div className="page-head-actions">
-          {tab === 'networks'
+          {canEdit && (tab === 'networks'
             ? <Button variant="primary" onClick={() => openNetwork()}><Plus size={15} /> Nueva red</Button>
-            : <Button variant="primary" onClick={() => openList()}><Plus size={15} /> Nueva lista</Button>}
+            : <Button variant="primary" onClick={() => openList()}><Plus size={15} /> Nueva lista</Button>)}
         </div>
       </div>
 
@@ -296,11 +297,11 @@ export default function NetworksPage() {
               </div>
               {n.last_error && <div className="network-error">{n.last_error}</div>}
               <div className="network-card-actions">
-                <Button variant="primary" size="sm" onClick={() => scanNow(n)} disabled={scanning === n.id}>
+                {canEdit && <Button variant="primary" size="sm" onClick={() => scanNow(n)} disabled={scanning === n.id}>
                   {scanning === n.id ? <RefreshCcw size={13} className="spin" /> : <Play size={13} />} {scanning === n.id ? 'Escaneando…' : 'Escanear ahora'}
-                </Button>
-                <Button variant="secondary" size="sm" onClick={() => openNetwork(n)}><Pencil size={13} /> Editar</Button>
-                <Button variant="danger" size="sm" onClick={() => deleteNetwork(n)}><Trash2 size={13} /></Button>
+                </Button>}
+                {canEdit && <Button variant="secondary" size="sm" onClick={() => openNetwork(n)}><Pencil size={13} /> Editar</Button>}
+                {canEdit && <Button variant="danger" size="sm" onClick={() => deleteNetwork(n)}><Trash2 size={13} /></Button>}
               </div>
             </div>
           ))}
@@ -320,8 +321,8 @@ export default function NetworksPage() {
               <p className="network-description">{l.description || 'Sin descripción.'}</p>
               <div className="network-card-actions">
                 <Button variant="primary" size="sm" onClick={() => openEntries(l)}><ListChecks size={13} /> Ver entradas</Button>
-                <Button variant="secondary" size="sm" onClick={() => openList(l)}><Pencil size={13} /> Editar</Button>
-                <Button variant="danger" size="sm" onClick={() => deleteList(l)}><Trash2 size={13} /></Button>
+                {canEdit && <Button variant="secondary" size="sm" onClick={() => openList(l)}><Pencil size={13} /> Editar</Button>}
+                {canEdit && <Button variant="danger" size="sm" onClick={() => deleteList(l)}><Trash2 size={13} /></Button>}
               </div>
             </div>
           ))}
@@ -398,14 +399,14 @@ export default function NetworksPage() {
 
       <Modal open={entriesOpen} onClose={() => setEntriesOpen(false)} title={`Entradas · ${entriesList?.name || ''}`} subtitle="Una IP/CIDR por línea. Admite valor, etiqueta." width={760}>
         <div className="entry-add-row">
-          <input className="input mono" value={entryValue} onChange={e => setEntryValue(e.target.value)} placeholder="192.0.2.0/24 o 192.0.2.1" />
-          <input className="input" value={entryLabel} onChange={e => setEntryLabel(e.target.value)} placeholder="Etiqueta opcional" />
-          <Button variant="secondary" onClick={addEntry} disabled={entriesBusy || !entryValue.trim()}><Plus size={14} /> Añadir</Button>
+          {canEdit && <input className="input mono" value={entryValue} onChange={e => setEntryValue(e.target.value)} placeholder="192.0.2.0/24 o 192.0.2.1" />}
+          {canEdit && <input className="input" value={entryLabel} onChange={e => setEntryLabel(e.target.value)} placeholder="Etiqueta opcional" />}
+          {canEdit && <Button variant="secondary" onClick={addEntry} disabled={entriesBusy || !entryValue.trim()}><Plus size={14} /> Añadir</Button>}
         </div>
         <div className="entry-toolbar">
           <Button variant="secondary" size="sm" onClick={exportEntries}><Download size={13} /> Exportar CSV</Button>
           <Button variant="secondary" size="sm" onClick={exportJSON}><Download size={13} /> Exportar JSON</Button>
-          <label className="btn btn-secondary btn-sm"><Upload size={13} /> Importar CSV/JSON<input type="file" accept=".csv,.txt,.json" hidden onChange={async e => {
+          {canEdit && <label className="btn btn-secondary btn-sm"><Upload size={13} /> Importar CSV/JSON<input type="file" accept=".csv,.txt,.json" hidden onChange={async e => {
             const file = e.target.files?.[0]; e.target.value = ''
             if (!file) return
             const text = await file.text()
@@ -416,9 +417,9 @@ export default function NetworksPage() {
                 else setImportText(text)
               } catch { setImportText(text) }
             } else setImportText(text)
-          }} /></label>
+          }} /></label>}
         </div>
-        {importText && (
+        {canEdit && importText && (
           <div className="entry-import">
             <textarea className="input textarea mono" rows={4} value={importText} onChange={e => setImportText(e.target.value)} />
             <Button variant="primary" size="sm" onClick={importEntries} disabled={entriesBusy}><Check size={13} /> Importar {importText.split('\n').filter(Boolean).length} líneas</Button>
@@ -429,7 +430,7 @@ export default function NetworksPage() {
             <div className="entry-row" key={e.id}>
               <span className="mono">{e.value}</span>
               <span>{e.label || '—'}</span>
-              <Button variant="danger" size="sm" onClick={() => removeEntry(e)}><Trash2 size={12} /></Button>
+              {canEdit && <Button variant="danger" size="sm" onClick={() => removeEntry(e)}><Trash2 size={12} /></Button>}
             </div>
           ))}
           {!entries.length && <div className="walk-empty">Sin entradas todavía.</div>}

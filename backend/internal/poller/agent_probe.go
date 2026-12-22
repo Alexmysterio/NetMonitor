@@ -31,6 +31,7 @@ func (p *Poller) probeViaAgent(ctx context.Context, j job) (probeResult, error) 
 			Version: j.SNMPVersion, Port: j.SNMPPort, Community: j.SNMPCommunity,
 			User: j.SNMPv3User, Security: j.SNMPv3SecLevel, AuthProto: j.SNMPv3AuthProto,
 			AuthPass: j.SNMPv3AuthPass, PrivProto: j.SNMPv3PrivProto, PrivPass: j.SNMPv3PrivPass,
+			Context: j.SNMPContext,
 		},
 	}
 	if p.agentMgr == nil {

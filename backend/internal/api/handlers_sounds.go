@@ -74,6 +74,7 @@ func (s *Server) uploadNotificationSound(w http.ResponseWriter, r *http.Request)
 	}
 	if _, err := io.Copy(dst, file); err != nil {
 		dst.Close()
+		_ = os.Remove(filepath.Join(dir, filename))
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -85,6 +86,7 @@ func (s *Server) uploadNotificationSound(w http.ResponseWriter, r *http.Request)
 		INSERT INTO notification_sounds (name, filename, url, created_by) VALUES ($1,$2,$3,$4) RETURNING id
 	`, name, filename, url, user.Username).Scan(&id)
 	if err != nil {
+		_ = os.Remove(filepath.Join(dir, filename))
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -99,7 +101,15 @@ func (s *Server) deleteNotificationSound(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusNotFound, "sonido no encontrado")
 		return
 	}
-	_, _ = s.pool.Exec(r.Context(), `DELETE FROM notification_sounds WHERE id=$1`, chi.URLParam(r, "id"))
+	tag, err := s.pool.Exec(r.Context(), `DELETE FROM notification_sounds WHERE id=$1`, chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "sonido no encontrado")
+		return
+	}
 	dir := os.Getenv("NOTIFICATION_SOUND_DIR")
 	if dir == "" {
 		dir = "/app/uploads/notification-sounds"

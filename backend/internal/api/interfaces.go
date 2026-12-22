@@ -16,6 +16,7 @@ type ifaceInfo struct {
 	IfIndex   int     `json:"if_index"`
 	Name      string  `json:"name"`
 	Descr     string  `json:"descr"`
+	Alias     string  `json:"alias"`
 	Oper      int     `json:"oper_status"`
 	SpeedMbps float64 `json:"speed_mbps"`
 	Mac       string  `json:"mac"`
@@ -35,7 +36,8 @@ func (s *Server) deviceInterfaces(w http.ResponseWriter, r *http.Request) {
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		g.MsgFlags = gosnmp.AuthPriv
+		g.MsgFlags = snmpV3MsgFlags(profile.V3SecLevel)
+		g.ContextName = profile.V3Context
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName:                 profile.V3User,
 			AuthenticationProtocol:   authProto(profile.V3AuthProto),
@@ -81,6 +83,7 @@ func (s *Server) deviceInterfaces(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	walk("1.3.6.1.2.1.2.2.1.2", func(idx int, pdu gosnmp.SnmpPDU) { get(idx).Descr = snmpString(pdu.Value) })
+	walk("1.3.6.1.2.1.31.1.1.1.18", func(idx int, pdu gosnmp.SnmpPDU) { get(idx).Alias = snmpString(pdu.Value) })
 	walk("1.3.6.1.2.1.2.2.1.8", func(idx int, pdu gosnmp.SnmpPDU) {
 		if f, err := numeric(pdu.Value); err == nil {
 			get(idx).Oper = int(f)

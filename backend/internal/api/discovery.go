@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"net"
 	"net/http"
@@ -307,7 +306,8 @@ func probeSNMP(ctx context.Context, ip string, profile *snmpProfileRow, retries 
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		g.MsgFlags = gosnmp.AuthPriv
+		g.MsgFlags = snmpV3MsgFlags(profile.V3SecLevel)
+		g.ContextName = profile.V3Context
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName:                 profile.V3User,
 			AuthenticationProtocol:   authProto(profile.V3AuthProto),
@@ -377,29 +377,33 @@ func parseDiscoveryCIDRs(raw string) ([]*net.IPNet, uint64, error) {
 	return networks, total, nil
 }
 
+// enumerateIPv4 delegates to the scheduled discovery enumerator so /31 point-
+// to-point links and /32 host routes behave identically in manual and
+// scheduled scans.
 func enumerateIPv4(network *net.IPNet) []string {
-	start := binary.BigEndian.Uint32(network.IP.To4())
-	ones, bits := network.Mask.Size()
-	size := uint32(1) << uint(bits-ones)
-	var out []string
-	for i := uint32(1); i < size-1; i++ {
-		ip := make(net.IP, 4)
-		binary.BigEndian.PutUint32(ip, start+i)
-		out = append(out, ip.String())
-	}
-	return out
+	return enumerateScanCIDR(network)
 }
 
 func (s *Server) profileByID(ctx context.Context, id string) (snmpProfileRow, error) {
 	var p snmpProfileRow
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, version, port, community, COALESCE(v3_username,''), COALESCE(v3_security_level,''),
-		       COALESCE(v3_auth_protocol,''), COALESCE(v3_auth_pass,''), COALESCE(v3_priv_protocol,''), COALESCE(v3_priv_pass,'')
+		       COALESCE(v3_auth_protocol,''), COALESCE(v3_auth_pass,''), COALESCE(v3_priv_protocol,''),
+		       COALESCE(v3_priv_pass,''), COALESCE(v3_context_name,'')
 		FROM snmp_profiles WHERE id=$1
 	`, id).Scan(&p.ID, &p.Version, &p.Port, &p.Community, &p.V3User, &p.V3SecLevel,
-		&p.V3AuthProto, &p.V3AuthPass, &p.V3PrivProto, &p.V3PrivPass)
-	p.Community, _ = secure.Decrypt(p.Community)
-	p.V3AuthPass, _ = secure.Decrypt(p.V3AuthPass)
-	p.V3PrivPass, _ = secure.Decrypt(p.V3PrivPass)
-	return p, err
+		&p.V3AuthProto, &p.V3AuthPass, &p.V3PrivProto, &p.V3PrivPass, &p.V3Context)
+	if err != nil {
+		return p, err
+	}
+	if p.Community, err = secure.Decrypt(p.Community); err != nil {
+		return p, err
+	}
+	if p.V3AuthPass, err = secure.Decrypt(p.V3AuthPass); err != nil {
+		return p, err
+	}
+	if p.V3PrivPass, err = secure.Decrypt(p.V3PrivPass); err != nil {
+		return p, err
+	}
+	return p, nil
 }

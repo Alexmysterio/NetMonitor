@@ -1,6 +1,6 @@
 # NetMonitor
 
-> Versión actual: 2026-11-03 · una sola imagen de aplicación (`ghcr.io/alexmysterio/netmonitor:latest`) más PostgreSQL y Redis.
+> Versión actual: 0.2.0 · 2026-12-22 · una sola imagen de aplicación (`ghcr.io/alexmysterio/netmonitor:latest`) más PostgreSQL y Redis.
 
 Monitorización de red visual, self-hosted y open source.
 
@@ -53,7 +53,7 @@ cd NetMonitor
 cp .env.example .env
 ```
 
-Edita `.env` y define valores aleatorios para `POSTGRES_PASSWORD`, `JWT_SECRET`, `ENCRYPTION_KEY` y `ADMIN_PASSWORD`. Más abajo tienes un `.env` de ejemplo listo para copiar.
+Edita `.env` y define valores aleatorios para `POSTGRES_PASSWORD`, `JWT_SECRET`, `ENCRYPTION_KEY` y `ADMIN_PASSWORD`. Si prefieres no guardar la clave de cifrado en `.env`, deja `ENCRYPTION_KEY` vacío y configura `ENCRYPTION_KEY_FILE`, `ENCRYPTION_KEY_CMD` o Vault (`VAULT_ADDR`/`VAULT_TOKEN`/`VAULT_SECRET_PATH`). Más abajo tienes un `.env` de ejemplo listo para copiar.
 
 Puedes generarlos con OpenSSL:
 
@@ -80,7 +80,7 @@ Abre **http://localhost:8080** y entra con el usuario `admin` y la contraseña d
 
 `ADMIN_PASSWORD` se usa únicamente al crear la base de datos. Si el stack ya tenía usuarios, cambia la contraseña desde **Usuarios** o actualiza el hash en la base de datos.
 
-El stack rechaza los valores de ejemplo en producción. Para un laboratorio desechable puedes usar `ALLOW_INSECURE_DEFAULTS=true`, pero nunca en un entorno accesible. `SEED_DEMO=true` crea una topología de demostración solo si la base de datos está vacía; ponlo a `false` en producción.
+El stack rechaza los valores de ejemplo en producción. Para un laboratorio desechable puedes usar `ALLOW_INSECURE_DEFAULTS=true`, pero nunca en un entorno accesible. `SEED_DEMO=true` crea una topología de demostración solo si la base de datos está vacía y usa direcciones de documentación (`192.0.2.0/24`); ponlo a `false` en producción. Con `SEED_DEMO=false` se crean igualmente los tipos de dispositivo, sondas, funciones DSL y el canal/regla NOC por defecto.
 
 ### Usar la imagen publicada en GHCR
 
@@ -103,7 +103,9 @@ POSTGRES_PASSWORD=CAMBIA_ESTO
 
 JWT_SECRET=CAMBIA_ESTO
 ENCRYPTION_KEY=CAMBIA_ESTO
+ADMIN_USERNAME=admin
 ADMIN_PASSWORD=CAMBIA_ESTO
+ALLOW_INSECURE_DEFAULTS=false
 
 HTTP_BIND=127.0.0.1
 HTTP_PORT=8080
@@ -152,9 +154,14 @@ Si vienes de una versión anterior con volúmenes Docker, copia `networkmonitor_
 Después guarda este `docker-compose.yml`:
 
 ```yaml
+# NetMonitor basic deployment.
+# One application image (API + poller + frontend + nginx), PostgreSQL and Redis.
+# Copy .env.example to .env, fill in the secrets and run:
+#   docker compose up -d
+
 services:
   netmonitor-db:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:2.17.2-pg16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
@@ -172,7 +179,7 @@ services:
       retries: 20
 
   netmonitor-redis:
-    image: redis:7-alpine
+    image: redis:7.4.2-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
@@ -201,12 +208,32 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@netmonitor-db:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?sslmode=disable
       REDIS_URL: redis://netmonitor-redis:6379/0
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      ENCRYPTION_KEY_FILE: ${ENCRYPTION_KEY_FILE:-}
+      VAULT_ADDR: ${VAULT_ADDR:-}
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+      VAULT_SECRET_PATH: ${VAULT_SECRET_PATH:-secret/data/netmonitor}
+      ENCRYPTION_KEY_CMD: ${ENCRYPTION_KEY_CMD:-}
+      ENCRYPTION_KEY_ROTATION_DAYS: ${ENCRYPTION_KEY_ROTATION_DAYS:-0}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      ALLOW_INSECURE_DEFAULTS: ${ALLOW_INSECURE_DEFAULTS:-false}
       SEED_DEMO: ${SEED_DEMO:?Set SEED_DEMO in .env}
-      PRIVATE_ROUTE_GATEWAY: ${PRIVATE_ROUTE_GATEWAY?Set PRIVATE_ROUTE_GATEWAY in .env (empty disables)}
-      PRIVATE_ROUTE_DEV: ${PRIVATE_ROUTE_DEV?Set PRIVATE_ROUTE_DEV in .env (empty autodetects)}
-      PRIVATE_ROUTES: ${PRIVATE_ROUTES?Set PRIVATE_ROUTES in .env}
+      TZ: ${TZ:-Europe/Madrid}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      REPORT_DIR: ${REPORT_DIR:-./reports}
+      ENABLE_TRAP_RECEIVER: ${ENABLE_TRAP_RECEIVER:-true}
+      ENABLE_SYSLOG_RECEIVER: ${ENABLE_SYSLOG_RECEIVER:-true}
+      TRAP_ADDR: ${TRAP_ADDR:-0.0.0.0:1620}
+      SYSLOG_ADDR: ${SYSLOG_ADDR:-0.0.0.0:5514}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-90}
+      TRAP_RETENTION_DAYS: ${TRAP_RETENTION_DAYS:-90}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      # Optional: only needed when the container has its own LAN/VPN interface.
+      PRIVATE_ROUTE_GATEWAY: ${PRIVATE_ROUTE_GATEWAY:-}
+      PRIVATE_ROUTE_DEV: ${PRIVATE_ROUTE_DEV:-}
+      PRIVATE_ROUTES: ${PRIVATE_ROUTES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     ports:
       - "${HTTP_BIND:?Set HTTP_BIND in .env}:${HTTP_PORT:?Set HTTP_PORT in .env}:80"
     volumes:
@@ -318,18 +345,26 @@ Toda la configuración se pasa por variables de entorno. Las principales:
 | `LAN_NETWORK` | Red externa para el overlay `docker-compose.lan.yml`; sin IP fija | Vacío |
 | `POSTGRES_PASSWORD` | Contraseña de PostgreSQL | Cambiar obligatoriamente |
 | `JWT_SECRET` | Firma de sesiones JWT | Cambiar obligatoriamente |
-| `ENCRYPTION_KEY` | Clave de cifrado en reposo | Cambiar obligatoriamente |
+| `ENCRYPTION_KEY` | Clave de cifrado en reposo (puede quedar vacía si usa fichero/Vault/CMD) | Cambiar obligatoriamente |
+| `ENCRYPTION_KEY_FILE` / `ENCRYPTION_KEY_CMD` / `VAULT_*` | Fuentes alternativas de la clave de cifrado | Vacío |
 | `ADMIN_USERNAME` | Usuario inicial | `admin` |
 | `ADMIN_PASSWORD` | Contraseña inicial | Cambiar obligatoriamente |
-| `SEED_DEMO` | Crea datos de demostración al inicio | `true` |
-| `PUBLIC_URL` | URL pública para botones de Telegram (avanzado) | `http://localhost:8080` |
-| `SNMP_TRAP_PORT` | Puerto UDP de traps en el host (avanzado) | `162` |
-| `SYSLOG_PORT` | Puerto UDP de Syslog en el host (avanzado) | `514` |
+| `ALLOW_INSECURE_DEFAULTS` | Permite valores de ejemplo en producción (solo laboratorio) | `false` |
+| `SEED_DEMO` | Crea datos de demostración (IPs `192.0.2.0/24`) al inicio | `true` |
+| `TZ` | Zona horaria del contenedor | `Europe/Madrid` |
+| `PUBLIC_URL` | URL pública para botones de Telegram | `http://localhost:8080` |
+| `REPORT_DIR` | Directorio de informes dentro del contenedor | `./reports` |
+| `ENABLE_TRAP_RECEIVER` / `ENABLE_SYSLOG_RECEIVER` | Activan receptores UDP | `true` |
+| `TRAP_ADDR` / `SYSLOG_ADDR` | Direcciones de escucha de receptores | `0.0.0.0:1620` / `0.0.0.0:5514` |
+| `EVENT_RETENTION_DAYS` / `TRAP_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` | Retención de eventos/traps/auditoría en días (`0` desactiva) | `90` / `90` / `365` |
+| `SNMP_TRAP_PORT` | Puerto UDP de traps en el host | `162` |
+| `SYSLOG_PORT` | Puerto UDP de Syslog en el host | `514` |
+| `CUSTOM_ICONS_PATH` | Ruta local de iconos personalizados (overlay avanzado) | `./custom-icons` |
 | `BACKUP_INTERVAL_HOURS` | Frecuencia de backup (avanzado) | `24` |
 | `BACKUP_RETENTION_DAYS` | Retención de backups (avanzado) | `14` |
 | `CORE_LEADER_ELECTION` | Activa elección de líder para HA (avanzado) | `false` |
 
-El resto de opciones está documentado en `.env.example`. Las variables de ajuste `TZ`, `PUBLIC_URL`, `POLLER_WORKERS`, `POLL_INTERVAL_SEC`, `ALERT_MAX_PER_MINUTE` y `CORE_LEADER_ELECTION` se aplican con `docker-compose.advanced.yml`.
+El resto de opciones está documentado en `.env.example`. `TZ`, `PUBLIC_URL`, las fuentes de cifrado, los receptores y la retención se pasan ya en el compose básico; `POLLER_WORKERS`, `POLL_INTERVAL_SEC`, `ALERT_MAX_PER_MINUTE`, `CORE_LEADER_ELECTION` y los perfiles de backup/agente/TLS se activan con `docker-compose.advanced.yml`.
 
 ## Operación
 
@@ -353,7 +388,7 @@ Los backups se guardan en `./data/backups` (`/backups` dentro del contenedor) y 
 
 ### Rotación de `ENCRYPTION_KEY`
 
-La rotación vuelve a cifrar credenciales SNMP, credenciales RouterOS, canales de notificación y almacenamiento de informes. Haz un backup antes y ejecuta el rotador con el contenedor parado:
+La rotación vuelve a cifrar credenciales SNMP, credenciales RouterOS, credenciales de acceso por equipo (Winbox/Web/SSH), canales de notificación y almacenamiento de informes. Haz un backup antes y ejecuta el rotador con el contenedor parado:
 
 ```bash
 docker compose stop netmonitor
@@ -421,7 +456,15 @@ go test ./...
 # Frontend
 cd ../frontend
 npm ci
+npm run lint
+npm test
 npm run build
+
+# Integración backend con PostgreSQL/Redis (opcional en local; CI lo ejecuta siempre)
+cd ../backend
+TEST_DATABASE_URL='postgres://netmonitor:netmonitor@localhost:5432/netmonitor_test?sslmode=disable' \
+TEST_REDIS_URL='redis://localhost:6379/0' \
+go test ./... -count=1
 ```
 
 La especificación OpenAPI está disponible en `/api/v1/openapi.json` con el stack arrancado.
@@ -489,10 +532,15 @@ Los iconos de topología Cisco incluidos en `frontend/src/assets/cisco/` son mar
 
 Las issues y pull requests son bienvenidas. Antes de enviar cambios:
 
-1. Ejecuta `go test ./...` y `npm run build`.
+1. Ejecuta `go vet ./...`, `go test ./...`, `npm run lint`, `npm test` y `npm run build`.
 2. No incluyas secretos, certificados, backups ni datos reales de clientes.
 3. Mantén el estilo y los mensajes existentes.
 
 ## Estado
 
 Proyecto en desarrollo activo. Las funciones principales de monitorización, mapas, alertas, traps, RouterOS e informes están implementadas y verificadas sobre Docker Compose. Las limitaciones conocidas se irán documentando en las issues del repositorio.
+
+Limitaciones conocidas:
+
+- El receptor de traps SNMP acepta v1/v2c y valida la comunidad en caliente; los traps SNMPv3 todavía no están soportados.
+- Los mensajes Syslog se guardan y muestran en el feed general de eventos; no tienen un feed ni reglas de notificación dedicadas.

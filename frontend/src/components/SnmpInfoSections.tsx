@@ -115,7 +115,10 @@ export default function SnmpInfoSections({ device }: { device: Device | null }) 
               <div className="snmp-side-row-meta">
                 RX {formatBytes(iface.in_octets)} · TX {formatBytes(iface.out_octets)} · err {iface.in_errors}/{iface.out_errors}
               </div>
-              {iface.alias && <div className="snmp-side-row-alias">{iface.alias}</div>}
+              {(() => {
+                const detail = Array.from(new Set([iface.alias, iface.descr].map(v => (v || '').trim()).filter(Boolean))).join(' · ')
+                return detail ? <div className="snmp-side-row-alias">{detail}</div> : null
+              })()}
             </div>
           ))}
           {!info.interfaces.length && <div className="snmp-empty">Sin interfaces.</div>}

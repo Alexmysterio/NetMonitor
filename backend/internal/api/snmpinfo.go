@@ -144,7 +144,8 @@ func openInfoSNMP(profile snmpProfileRow, target string) (*gosnmp.GoSNMP, error)
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		g.MsgFlags = gosnmp.AuthPriv
+		g.MsgFlags = snmpV3MsgFlags(profile.V3SecLevel)
+		g.ContextName = profile.V3Context
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName:                 profile.V3User,
 			AuthenticationProtocol:   authProto(profile.V3AuthProto),

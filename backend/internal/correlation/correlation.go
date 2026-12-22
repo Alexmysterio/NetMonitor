@@ -113,6 +113,49 @@ func parentAncestors(ctx context.Context, pool *pgxpool.Pool, id string) ([]Node
 	return out, rows.Err()
 }
 
+func parentNodes(ctx context.Context, pool *pgxpool.Pool, id string) ([]Node, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT p.id::text, p.name, p.status, p.device_type,
+		       COALESCE(p.root_cause_device_id::text,''), COALESCE(p.status_reason,''), host(p.primary_ip)
+		FROM device_parents dp
+		JOIN devices p ON p.id=dp.parent_device_id
+		WHERE dp.device_id=$1
+		ORDER BY p.name, p.id
+	`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Node
+	for rows.Next() {
+		var n Node
+		if rows.Scan(&n.ID, &n.Name, &n.Status, &n.DeviceType, &n.RootCauseID, &n.StatusReason, &n.PrimaryIP) == nil {
+			n.Via = "parents"
+			out = append(out, n)
+		}
+	}
+	return out, rows.Err()
+}
+
+func selectParentResolution(candidates []Resolution) Resolution {
+	if len(candidates) == 0 {
+		return Resolution{}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].Depth != candidates[j].Depth {
+			return candidates[i].Depth < candidates[j].Depth
+		}
+		if candidates[i].Root.Name != candidates[j].Root.Name {
+			return candidates[i].Root.Name < candidates[j].Root.Name
+		}
+		return candidates[i].Root.ID < candidates[j].Root.ID
+	})
+	best := candidates[0]
+	best.Root.Depth = best.Depth
+	best.Root.Via = "parents"
+	return best
+}
+
 func l2Neighbours(ctx context.Context, pool *pgxpool.Pool, id string) ([]Node, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT DISTINCT d.id::text, d.name, d.status, d.device_type, host(d.primary_ip),
@@ -175,8 +218,10 @@ func Component(ctx context.Context, pool *pgxpool.Pool, id string) (map[string]d
 	return seen, nil
 }
 
-// Resolve finds the upstream root that explains a down device. Parents are
-// authoritative. When there is no Parent relationship, the L2 component is
+// Resolve finds the upstream root that explains a down device. Explicit
+// Parents are authoritative: a device is only marked unreachable when all of
+// its direct parents are down/unreachable, matching the UI wording "si todos
+// los padres caen". When there is no Parent relationship, the L2 component is
 // used but only when a router/switch/firewall (or AP) has a credible
 // downstream footprint and at least two affected neighbours.
 func Resolve(ctx context.Context, pool *pgxpool.Pool, id string) (Resolution, error) {
@@ -197,22 +242,58 @@ func ResolveWithStatus(ctx context.Context, pool *pgxpool.Pool, id, statusOverri
 	if dev.Status == "up" || dev.Status == "warning" || dev.Status == "disabled" || dev.Status == "unknown" {
 		return Resolution{}, nil
 	}
-	ancestors, err := parentAncestors(ctx, pool, id)
+	parents, err := parentNodes(ctx, pool, id)
 	if err != nil {
 		return Resolution{}, err
 	}
-	for _, a := range ancestors {
-		if a.Status == "down" {
-			return Resolution{Root: a, HasRoot: true, Via: "parents", Depth: a.Depth}, nil
+	if len(parents) > 0 {
+		ancestors, _ := parentAncestors(ctx, pool, id)
+		depthByID := make(map[string]int, len(ancestors))
+		for _, a := range ancestors {
+			depthByID[a.ID] = a.Depth
 		}
-		if a.Status == "unreachable" && a.RootCauseID != "" {
-			root, err := loadDevice(ctx, pool, a.RootCauseID)
-			if err == nil && root.Status == "down" {
-				root.Depth = a.Depth
+		var candidates []Resolution
+		for _, parent := range parents {
+			parentDepth := depthByID[parent.ID]
+			if parentDepth <= 0 {
+				parentDepth = 1
+			}
+			switch parent.Status {
+			case "down":
+				root := parent
+				root.Depth = parentDepth
 				root.Via = "parents"
-				return Resolution{Root: root.Node, HasRoot: true, Via: "parents", Depth: a.Depth}, nil
+				candidates = append(candidates, Resolution{Root: root, HasRoot: true, Via: "parents", Depth: parentDepth})
+			case "unreachable":
+				if parent.RootCauseID != "" {
+					if root, err := loadDevice(ctx, pool, parent.RootCauseID); err == nil && root.Status == "down" {
+						depth := depthByID[root.ID]
+						if depth <= 0 {
+							depth = parentDepth + 1
+						}
+						rootNode := root.Node
+						rootNode.Depth = depth
+						rootNode.Via = "parents"
+						candidates = append(candidates, Resolution{Root: rootNode, HasRoot: true, Via: "parents", Depth: depth})
+						continue
+					}
+				}
+				// Unreachable parent without a resolvable root cause: it still
+				// counts as a failed dependency for the all-parents rule.
+				root := parent
+				root.Depth = parentDepth
+				root.Via = "parents"
+				candidates = append(candidates, Resolution{Root: root, HasRoot: true, Via: "parents", Depth: parentDepth})
+			default:
+				// At least one direct parent is reachable: this device failure
+				// is its own root cause, not collateral of an upstream outage.
+				return Resolution{}, nil
 			}
 		}
+		if len(candidates) > 0 {
+			return selectParentResolution(candidates), nil
+		}
+		return Resolution{}, nil
 	}
 
 	component, err := Component(ctx, pool, id)

@@ -148,6 +148,11 @@ func (s *Server) bulkDevices(w http.ResponseWriter, r *http.Request) {
 			UPDATE outages SET acknowledged=TRUE, acknowledged_by=$2, acknowledged_at=NOW()
 			WHERE device_id = ANY($1::uuid[]) AND ended_at IS NULL
 		`, ids, user.Username)
+		if s.notifyAck != nil {
+			for _, id := range ids {
+				s.notifyAck(r.Context(), id)
+			}
+		}
 	case "unacknowledge":
 		ct, err := s.pool.Exec(r.Context(), `
 			UPDATE devices SET is_acknowledged=FALSE, ack_by=NULL, ack_note=NULL, ack_expires_at=NULL, updated_at=NOW()
@@ -162,6 +167,11 @@ func (s *Server) bulkDevices(w http.ResponseWriter, r *http.Request) {
 			UPDATE outages SET acknowledged=FALSE, acknowledged_by=NULL, acknowledged_at=NULL
 			WHERE device_id = ANY($1::uuid[]) AND ended_at IS NULL
 		`, ids)
+		if s.notifyUnack != nil {
+			for _, id := range ids {
+				s.notifyUnack(r.Context(), id)
+			}
+		}
 	case "poll_now":
 		if _, err := s.pool.Exec(r.Context(), `
 			UPDATE device_services SET last_check_at=NULL WHERE device_id = ANY($1::uuid[])

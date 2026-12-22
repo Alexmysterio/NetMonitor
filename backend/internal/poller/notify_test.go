@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/netmonitor/netmonitor/internal/config"
 )
 
 func TestAlertLimiter(t *testing.T) {
@@ -54,5 +56,43 @@ func TestSendGroupedWebhook(t *testing.T) {
 	}
 	if got, _ := payload["body"].(string); !strings.Contains(got, "2 equipos afectados") {
 		t.Fatalf("unexpected body: %v", payload["body"])
+	}
+}
+
+func TestAlertTargetMultiMapSelection(t *testing.T) {
+	target := alertTargetInfo{
+		Name: "router-1", IP: "192.0.2.1",
+		Maps: []alertMap{{ID: "map-a", Name: "Sede A"}, {ID: "map-b", Name: "Sede B"}},
+	}
+	if got := target.primaryMap(); got.ID != "map-a" {
+		t.Fatalf("primary map = %+v", got)
+	}
+	if got := target.mapForFilter([]string{"map-b"}); got.ID != "map-b" {
+		t.Fatalf("filtered map = %+v", got)
+	}
+	if got := target.mapForFilter([]string{"map-x"}); got.ID != "map-a" {
+		t.Fatalf("fallback map = %+v", got)
+	}
+	if ids := target.mapIDs(); len(ids) != 2 || ids[0] != "map-a" || ids[1] != "map-b" {
+		t.Fatalf("map ids = %v", ids)
+	}
+}
+
+func TestSendWebhookIncludesMapLink(t *testing.T) {
+	var payload map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	p := &Poller{cfg: config.Config{PublicURL: "https://monitor.example/"}}
+	ch := alertChannel{id: "test", kind: "webhook", cfg: `{"url":"` + srv.URL + `"}`, title: "t", body: "b"}
+	p.sendChannels(context.Background(), []alertChannel{ch}, "dev-1", "map-b", "router-1", "192.0.2.1", "Sede B", "down", "timeout")
+	if payload["map_id"] != "map-b" {
+		t.Fatalf("unexpected map_id: %v", payload["map_id"])
+	}
+	if payload["map_url"] != "https://monitor.example/maps/map-b" {
+		t.Fatalf("unexpected map_url: %v", payload["map_url"])
 	}
 }

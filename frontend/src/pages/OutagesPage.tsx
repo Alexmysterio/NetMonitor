@@ -1,26 +1,34 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, ChevronRight, Clock3, MapPin, ShieldAlert } from 'lucide-react'
-import { apiGet, apiSend } from '../api'
+import { apiGet, apiSend, getUser } from '../api'
+import { useRealtime } from '../realtime'
 import type { Outage } from '../types'
 import { Button, EmptyState, formatDuration, Spinner, StatusBadge, timeAgo } from '../ui'
 
 export default function OutagesPage() {
+  const canAck = getUser()?.role !== 'viewer'
+  const { refreshKey } = useRealtime()
   const [outages, setOutages] = useState<Outage[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'active' | 'all'>('active')
   const [acking, setAcking] = useState('')
   const navigate = useNavigate()
 
-  const load = async () => {
-    setLoading(true)
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       setOutages(await apiGet<Outage[]>('/outages'))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
   useEffect(() => { void load() }, [])
+  useEffect(() => {
+    if (!refreshKey) return
+    const timer = window.setTimeout(() => void load(true), 250)
+    return () => window.clearTimeout(timer)
+  }, [refreshKey])
 
   const list = useMemo(() => filter === 'active' ? outages.filter(o => !o.ended_at) : outages, [outages, filter])
   const active = outages.filter(o => !o.ended_at)
@@ -76,7 +84,7 @@ export default function OutagesPage() {
                 <span className="cell-map">{o.map_name && <button onClick={() => o.map_id && navigate(`/maps/${o.map_id}`)}><MapPin size={12} />{o.map_name}</button>}</span>
                 <span>{o.ended_at ? <span className="resolved-pill"><Check size={11} /> Resuelta</span> : o.acknowledged ? <span className="ack-pill">ACK {o.acknowledged_by}</span> : <span className="active-pill"><span /> Activa</span>}</span>
                 <span>
-                  {!o.ended_at && !o.acknowledged && (
+                  {canAck && !o.ended_at && !o.acknowledged && (
                     <Button size="sm" variant="secondary" disabled={acking === o.id} onClick={() => ack(o)}>
                       <Check size={13} /> {acking === o.id ? '…' : 'Ack'}
                     </Button>

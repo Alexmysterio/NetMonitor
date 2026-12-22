@@ -83,6 +83,9 @@ func (r *Receivers) startTraps(ctx context.Context, addr string) {
 }
 
 func (r *Receivers) trapCommunity(ctx context.Context) string {
+	if r.pool == nil {
+		return "public"
+	}
 	var value string
 	_ = r.pool.QueryRow(ctx, `SELECT value FROM system_settings WHERE key='traps.community'`).Scan(&value)
 	if strings.TrimSpace(value) == "" {
@@ -99,7 +102,8 @@ func (r *Receivers) InjectTestTrap(ctx context.Context, sourceIP, trapOID string
 		return
 	}
 	packet := &gosnmp.SnmpPacket{
-		Version: gosnmp.Version2c,
+		Version:   gosnmp.Version2c,
+		Community: r.trapCommunity(ctx),
 		Variables: []gosnmp.SnmpPDU{
 			{Name: "1.3.6.1.6.3.1.1.4.1.0", Type: gosnmp.ObjectIdentifier, Value: trapOID},
 			{Name: "1.3.6.1.2.1.1.3.0", Type: gosnmp.TimeTicks, Value: uint32(123456)},
@@ -110,6 +114,17 @@ func (r *Receivers) InjectTestTrap(ctx context.Context, sourceIP, trapOID string
 		addr.IP = net.ParseIP("127.0.0.1")
 	}
 	r.handleTrap(ctx, packet, addr)
+}
+
+func trapCommunityAllowed(version gosnmp.SnmpVersion, packetCommunity, expected string) bool {
+	if version == gosnmp.Version3 {
+		return true
+	}
+	expected = strings.TrimSpace(expected)
+	if expected == "" {
+		expected = "public"
+	}
+	return packetCommunity == expected
 }
 
 type varbind struct {
@@ -149,6 +164,13 @@ var standardTraps = map[string]string{
 func (r *Receivers) handleTrap(ctx context.Context, packet *gosnmp.SnmpPacket, remote *net.UDPAddr) {
 	now := time.Now().UTC()
 	sourceIP := remote.IP.String()
+	// The community is read on every trap so changes in Configuración se
+	// aplican sin reiniciar el core. SNMPv3 traps (no community) are not
+	// rejected here; their support depends on the listener credentials.
+	if !trapCommunityAllowed(packet.Version, packet.Community, r.trapCommunity(ctx)) {
+		log.Printf("SNMP trap ignored from %s: community mismatch", sourceIP)
+		return
+	}
 	version := trapVersion(packet.Version)
 	trapOID := extractTrapOID(packet)
 	objects, notifs := r.mibIndex(ctx)
@@ -182,7 +204,12 @@ func (r *Receivers) handleTrap(ctx context.Context, packet *gosnmp.SnmpPacket, r
 	var tags, mapIDs []string
 	_ = r.pool.QueryRow(ctx, `
 		SELECT d.id::text, d.name,
-		       COALESCE(ARRAY(SELECT me.map_id::text FROM map_elements me WHERE me.device_id=d.id ORDER BY me.map_id),'{}'),
+		       COALESCE(ARRAY(
+		           SELECT me.map_id::text FROM map_elements me
+		           JOIN maps m ON m.id=me.map_id
+		           WHERE me.device_id=d.id
+		           ORDER BY me.created_at, m.name, me.map_id
+		       ),'{}'),
 		       COALESCE(d.tags,'{}')
 		FROM devices d
 		WHERE host(d.primary_ip)=$1 OR EXISTS (
@@ -601,14 +628,20 @@ func (r *Receivers) record(ctx context.Context, sourceIP, eventType, severity, m
 	}
 	var deviceID any
 	var mapID string
-	var deviceName string
+	var foundDeviceID string
 	err := r.pool.QueryRow(ctx, `
 		SELECT d.id::text,
-		       COALESCE((SELECT me.map_id::text FROM map_elements me WHERE me.device_id=d.id LIMIT 1),'')
-		FROM devices d WHERE host(d.primary_ip)=$1 LIMIT 1
-	`, sourceIP).Scan(&deviceName, &mapID)
+		       COALESCE((SELECT me.map_id::text FROM map_elements me WHERE me.device_id=d.id
+		                 ORDER BY me.created_at, me.map_id LIMIT 1),'')
+		FROM devices d
+		WHERE host(d.primary_ip)=$1 OR EXISTS (
+			SELECT 1 FROM unnest(d.secondary_ips) sip WHERE host(sip)=$1
+		)
+		ORDER BY d.name, d.id
+		LIMIT 1
+	`, sourceIP).Scan(&foundDeviceID, &mapID)
 	if err == nil {
-		deviceID = deviceName
+		deviceID = foundDeviceID
 	}
 	_, _ = r.pool.Exec(ctx, `
 		INSERT INTO events (device_id, map_id, severity, event_type, message, metadata)

@@ -79,6 +79,7 @@ type job struct {
 	SNMPv3AuthPass  string
 	SNMPv3PrivProto string
 	SNMPv3PrivPass  string
+	SNMPContext     string
 	IsAcknowledged  bool
 }
 
@@ -143,18 +144,53 @@ func (p *Poller) ackExpiryLoop(ctx context.Context) {
 		case <-p.stopCh:
 			return
 		case <-ticker.C:
-			_, _ = p.pool.Exec(ctx, `
-				UPDATE outages SET acknowledged=FALSE, acknowledged_by=NULL, acknowledged_at=NULL
-				WHERE ended_at IS NULL AND device_id IN (
-					SELECT id FROM devices WHERE is_acknowledged=TRUE AND ack_expires_at IS NOT NULL AND ack_expires_at <= NOW()
-				)
-			`)
-			_, _ = p.pool.Exec(ctx, `
-				UPDATE devices SET is_acknowledged=FALSE, ack_by=NULL, ack_note=NULL, ack_expires_at=NULL, updated_at=NOW()
-				WHERE is_acknowledged=TRUE AND ack_expires_at IS NOT NULL AND ack_expires_at <= NOW()
-			`)
+			p.expireAcks(ctx)
 		}
 	}
+}
+
+// expireAcks clears expired acknowledgements and broadcasts the resulting
+// device state and map summaries so every connected UI stays in sync.
+func (p *Poller) expireAcks(ctx context.Context) {
+	rows, err := p.pool.Query(ctx, `
+		WITH expired AS (
+			UPDATE devices
+			SET is_acknowledged=FALSE, ack_by=NULL, ack_note=NULL, ack_expires_at=NULL, updated_at=NOW()
+			WHERE is_acknowledged=TRUE AND ack_expires_at IS NOT NULL AND ack_expires_at <= NOW()
+			RETURNING id
+		), closed_outages AS (
+			UPDATE outages
+			SET acknowledged=FALSE, acknowledged_by=NULL, acknowledged_at=NULL
+			WHERE ended_at IS NULL AND device_id IN (SELECT id FROM expired)
+		)
+		SELECT id::text FROM expired
+	`)
+	if err != nil {
+		log.Printf("ack expiry: %v", err)
+		return
+	}
+	var deviceIDs []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			deviceIDs = append(deviceIDs, id)
+		}
+	}
+	rows.Close()
+	for _, deviceID := range deviceIDs {
+		p.recalcMapSummaries(ctx, deviceID)
+		p.broadcastDeviceState(ctx, deviceID)
+	}
+}
+
+func (p *Poller) broadcastDeviceState(ctx context.Context, deviceID string) {
+	var status, reason string
+	if err := p.pool.QueryRow(ctx, `
+		SELECT status, COALESCE(status_reason,'') FROM devices WHERE id=$1
+	`, deviceID).Scan(&status, &reason); err != nil {
+		return
+	}
+	p.broadcastDevice(ctx, deviceID, status, probeResult{Message: reason})
 }
 
 func (p *Poller) Stop() {
@@ -194,7 +230,7 @@ func (p *Poller) dispatchDue(ctx context.Context) error {
 		       q.snmp_profile_id, q.agent_id::text, q.is_acknowledged, q.overrides,
 		       q.snmp_version, q.snmp_port, q.snmp_community,
 		       q.snmp_v3_user, q.snmp_v3_sec_level, q.snmp_v3_auth_proto,
-		       q.snmp_v3_auth_pass, q.snmp_v3_priv_proto, q.snmp_v3_priv_pass,
+		       q.snmp_v3_auth_pass, q.snmp_v3_priv_proto, q.snmp_v3_priv_pass, q.snmp_v3_context,
 		       q.eff_notify
 		FROM (
 			SELECT ds.id AS service_id, d.id AS device_id, d.name AS device_name, host(d.primary_ip) AS primary_ip,
@@ -212,6 +248,7 @@ func (p *Poller) dispatchDue(ctx context.Context) error {
 			       COALESCE(sp.v3_username, '') AS snmp_v3_user, COALESCE(sp.v3_security_level, '') AS snmp_v3_sec_level,
 			       COALESCE(sp.v3_auth_protocol, '') AS snmp_v3_auth_proto, COALESCE(sp.v3_auth_pass, '') AS snmp_v3_auth_pass,
 			       COALESCE(sp.v3_priv_protocol, '') AS snmp_v3_priv_proto, COALESCE(sp.v3_priv_pass, '') AS snmp_v3_priv_pass,
+			       COALESCE(sp.v3_context_name, '') AS snmp_v3_context,
 			       COALESCE(d.poll_notifications_enabled, gp.poll_notifications_enabled, mp.poll_notifications_enabled, TRUE) AS eff_notify,
 			       ds.last_check_at
 			FROM device_services ds
@@ -264,7 +301,7 @@ func (p *Poller) dispatchDue(ctx context.Context) error {
 			&j.SNMPProfileID, &j.AgentID, &j.IsAcknowledged, &overrides,
 			&j.SNMPVersion, &j.SNMPPort, &j.SNMPCommunity,
 			&j.SNMPv3User, &j.SNMPv3SecLevel, &j.SNMPv3AuthProto,
-			&j.SNMPv3AuthPass, &j.SNMPv3PrivProto, &j.SNMPv3PrivPass,
+			&j.SNMPv3AuthPass, &j.SNMPv3PrivProto, &j.SNMPv3PrivPass, &j.SNMPContext,
 			&j.NotifyEnabled,
 		); err != nil {
 			return err
@@ -398,6 +435,7 @@ func (p *Poller) runJob(ctx context.Context, j job) {
 	if err != nil {
 		res = probeResult{OK: false, Message: err.Error()}
 	}
+	p.applyProbeExpressions(ctx, j, &res)
 	if res.OK && strings.TrimSpace(j.AvailableExpr) != "" {
 		available, evalErr := p.evaluateAvailability(ctx, j, res)
 		if evalErr != nil {
@@ -407,34 +445,6 @@ func (p *Poller) runJob(ctx context.Context, j job) {
 		}
 	}
 	p.applyResult(ctx, j, res)
-}
-
-func (p *Poller) evaluateAvailability(ctx context.Context, j job, res probeResult) (bool, error) {
-	oids := p.store.GetOIDs(ctx, j.DeviceID)
-	cols := p.store.GetColumns(ctx, j.DeviceID)
-	rates := p.store.GetRates(ctx, j.DeviceID)
-	for k, v := range res.OIDs {
-		oids[k] = v
-	}
-	for k, v := range res.Columns {
-		cols[k] = v
-	}
-	expr, err := dsl.Parse(j.AvailableExpr)
-	if err != nil {
-		return false, err
-	}
-	out, err := expr.Eval(&dsl.Context{OIDs: oids, Columns: cols, Rates: rates, Vars: map[string]string{}})
-	if err != nil {
-		return false, err
-	}
-	switch v := out.(type) {
-	case bool:
-		return v, nil
-	case nil:
-		return false, nil
-	default:
-		return strings.TrimSpace(dsl.Stringify(v)) != "", nil
-	}
 }
 
 func (p *Poller) lockDevice(deviceID string) func() {
@@ -660,8 +670,8 @@ func (p *Poller) consolidateLocked(ctx context.Context, deviceID string, notifyE
 	var rootCause correlation.Resolution
 	if newStatus == "down" {
 		// Correlation is authoritative over the simple direct-parent check:
-		// it follows the whole Parents chain and, when no explicit parent is
-		// available, conservatively uses the L2 topology.
+		// explicit Parents require all of them to be unavailable, and when no
+		// explicit parent exists it conservatively uses the L2 topology.
 		if resolution, err := correlation.ResolveWithStatus(ctx, p.pool, deviceID, newStatus); err == nil && resolution.HasRoot {
 			rootCause = resolution
 			newStatus = "unreachable"
@@ -832,7 +842,7 @@ func (p *Poller) recalcMapSummaries(ctx context.Context, deviceID string) {
 		_ = p.pool.QueryRow(ctx, `
 			WITH RECURSIVE tree AS (
 				SELECT id FROM maps WHERE id=$1
-				UNION ALL
+				UNION
 				SELECT child.id FROM maps child JOIN tree ON child.parent_map_id=tree.id
 			)
 			SELECT
@@ -970,7 +980,7 @@ func (p *Poller) deviceSnapshot(ctx context.Context, deviceID string) (label str
 	err := p.pool.QueryRow(ctx, `
 		SELECT d.name, host(d.primary_ip), d.is_acknowledged, COALESCE(me.label_template, d.name)
 		FROM devices d
-		LEFT JOIN LATERAL (SELECT label_template FROM map_elements WHERE device_id=d.id ORDER BY created_at LIMIT 1) me ON TRUE
+		LEFT JOIN LATERAL (SELECT label_template FROM map_elements WHERE device_id=d.id ORDER BY created_at, map_id LIMIT 1) me ON TRUE
 		WHERE d.id=$1
 	`, deviceID).Scan(&name, &cidr, &ack, &label)
 	if err != nil {
@@ -1046,15 +1056,10 @@ func (p *Poller) alert(ctx context.Context, deviceID, status, reason string) {
 	if status == "unknown" || status == "disabled" || p.deviceBlocked(ctx, deviceID) {
 		return
 	}
-	var name, ip, mapID, mapName string
+	target := p.alertTarget(ctx, deviceID)
+	primary := target.primaryMap()
 	var ack bool
-	_ = p.pool.QueryRow(ctx, `
-		SELECT d.name, host(d.primary_ip), COALESCE(me.map_id::text,''), COALESCE(m.name,''), d.is_acknowledged
-		FROM devices d
-		LEFT JOIN LATERAL (SELECT map_id FROM map_elements WHERE device_id=d.id LIMIT 1) me ON TRUE
-		LEFT JOIN maps m ON m.id=me.map_id
-		WHERE d.id=$1
-	`, deviceID).Scan(&name, &ip, &mapID, &mapName, &ack)
+	_ = p.pool.QueryRow(ctx, `SELECT is_acknowledged FROM devices WHERE id=$1`, deviceID).Scan(&ack)
 	eventType := status
 	if status == "up" {
 		eventType = "recovered"
@@ -1065,17 +1070,18 @@ func (p *Poller) alert(ctx context.Context, deviceID, status, reason string) {
 			"transition":   eventType,
 			"severity":     severityFor(status),
 			"device_id":    deviceID,
-			"device_name":  name,
-			"ip":           ip,
-			"map_id":       mapID,
-			"map_name":     mapName,
+			"device_name":  target.Name,
+			"ip":           target.IP,
+			"map_id":       primary.ID,
+			"map_ids":      target.mapIDs(),
+			"map_name":     primary.Name,
 			"message":      reason,
 			"acknowledged": ack,
 			"timestamp":    time.Now().UTC(),
 		},
 	}
 	p.hub.Broadcast(payload)
-	p.notifyExternal(ctx, deviceID, mapID, name, ip, mapName, eventType, reason)
+	p.notifyExternal(ctx, deviceID, target, eventType, reason)
 }
 
 func decodeMap(raw string) map[string]any {

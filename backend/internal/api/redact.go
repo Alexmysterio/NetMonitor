@@ -7,6 +7,7 @@ var sensitiveConfigKeys = map[string]bool{
 	"password": true, "pass": true, "api_key": true, "apikey": true,
 	"routing_key": true, "access_key": true, "secret_key": true,
 	"private_key": true, "client_secret": true, "auth_token": true,
+	"url": true, "webhook_url": true,
 }
 
 func redactConfig(cfg map[string]any) (map[string]any, bool) {

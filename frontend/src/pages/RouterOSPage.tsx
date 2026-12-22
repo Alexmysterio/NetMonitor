@@ -390,7 +390,7 @@ export default function RouterOSPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">Fase 3 · Gestión</span>
+          <span className="eyebrow">Gestión</span>
           <h1>RouterOS</h1>
           <p className="page-subtitle">Inventario MikroTik, plantillas revisadas y despliegues masivos con aprobación y auditoría.</p>
         </div>

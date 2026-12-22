@@ -209,7 +209,7 @@ export default function ImportsPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">Fase 3 · Migración</span>
+          <span className="eyebrow">Migración</span>
           <h1>Importar desde The Dude</h1>
           <p className="page-subtitle">Revisa mapas, dispositivos y enlaces desde SQLite o XML antes de escribir en el inventario.</p>
         </div>

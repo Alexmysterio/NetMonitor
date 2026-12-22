@@ -132,7 +132,11 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	var hash any
 	bumpVersion := false
-	if req.Password != nil && len(*req.Password) >= 8 {
+	if req.Password != nil {
+		if len(*req.Password) < 8 {
+			writeError(w, http.StatusBadRequest, "la contraseña debe tener al menos 8 caracteres")
+			return
+		}
 		h, err := bcrypt.GenerateFromPassword([]byte(*req.Password), bcrypt.DefaultCost)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())

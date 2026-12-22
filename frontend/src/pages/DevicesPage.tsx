@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Activity, AlertTriangle, Check, ChevronRight, Database, Pencil, Plus, RefreshCcw, Search, Server, Tag, Trash2, Wrench, X } from 'lucide-react'
-import { apiGet, apiSend } from '../api'
+import { apiGet, apiSend, getUser } from '../api'
+import { useRealtime } from '../realtime'
 import { confirmAction } from '../confirm'
-import type { Agent, Device, DeviceService, SnmpProfile } from '../types'
+import type { Agent, Device, SnmpProfile } from '../types'
 import { Button, deviceTypeLabel, EmptyState, Field, formatDuration, IconButton, KeyValue, Modal, Spinner, StatusBadge, StatusDot, timeAgo, timeHM } from '../ui'
 import DeviceAccessPanel from '../components/DeviceAccessPanel'
+import DeviceServiceManager from '../components/DeviceServiceManager'
 import SnmpInfoModal from '../components/SnmpInfoModal'
 import ToolsModal from '../components/ToolsModal'
 
 export default function DevicesPage() {
+  const canEdit = getUser()?.role !== 'viewer'
+  const { refreshKey } = useRealtime()
   const [params] = useSearchParams()
   const [devices, setDevices] = useState<Device[]>([])
   const [loading, setLoading] = useState(true)
@@ -47,8 +51,8 @@ export default function DevicesPage() {
     poll_interval_sec: 0, poll_down_retries: 0, poll_agent_id: '', poll_notifications: -1,
   })
 
-  const load = async () => {
-    setLoading(true)
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true)
     try {
       const query = new URLSearchParams()
       if (q) query.set('q', q)
@@ -56,14 +60,20 @@ export default function DevicesPage() {
       const data = await apiGet<Device[]>(`/devices?${query.toString()}`)
       setDevices(data)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => {
-    const timer = window.setTimeout(load, 200)
+    const timer = window.setTimeout(() => void load(), 200)
     return () => window.clearTimeout(timer)
   }, [q, status])
+
+  useEffect(() => {
+    if (!refreshKey) return
+    const timer = window.setTimeout(() => void load(true), 250)
+    return () => window.clearTimeout(timer)
+  }, [refreshKey])
 
   useEffect(() => {
     apiGet<any[]>('/device-types').then(setDeviceTypes).catch(() => {})
@@ -91,6 +101,14 @@ export default function DevicesPage() {
     setError('')
     const full = await apiGet<Device>(`/devices/${d.id}`)
     setDetail(full)
+  }
+
+  const refreshDetail = async () => {
+    if (!detail) return
+    const full = await apiGet<Device>(`/devices/${detail.id}`)
+    setDetail(full)
+    setSelected(full)
+    await load(true)
   }
 
   const create = async () => {
@@ -298,7 +316,7 @@ export default function DevicesPage() {
           <div className="page-stat"><b className="ok">{counts.up}</b><span>operativos</span></div>
           <div className="page-stat"><b className="warn">{counts.warning}</b><span>avisos</span></div>
           <div className="page-stat"><b className="danger">{counts.down}</b><span>caídos</span></div>
-          <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo dispositivo</Button>
+          {canEdit && <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo dispositivo</Button>}
         </div>
       </div>
 
@@ -317,7 +335,7 @@ export default function DevicesPage() {
           </div>
         </div>
 
-        {bulkSelected.length > 0 && (
+        {canEdit && bulkSelected.length > 0 && (
           <div className="bulk-bar">
             <span className="bulk-count"><Check size={14} /> <b>{bulkSelected.length}</b> seleccionados</span>
             <select className="input bulk-action" aria-label="Acción masiva" value={bulkAction} onChange={e => setBulkAction(e.target.value)}>
@@ -356,7 +374,7 @@ export default function DevicesPage() {
         {loading && !devices.length ? <div className="page-center"><Spinner /></div> : (
           <div className="data-table devices-table">
             <div className="data-row head">
-              <span className="cell-check"><input type="checkbox" checked={allBulkSelected} onChange={toggleAllBulk} disabled={!devices.length} aria-label="Seleccionar todos los dispositivos" /></span>
+              <span className="cell-check">{canEdit && <input type="checkbox" checked={allBulkSelected} onChange={toggleAllBulk} disabled={!devices.length} aria-label="Seleccionar todos los dispositivos" />}</span>
               <span>Estado</span><span>Dispositivo</span><span>Dirección</span><span>Tipo</span><span>Sondas</span><span>Etiquetas</span><span>Última vez</span><span />
             </div>
             {devices.map(d => (
@@ -374,7 +392,7 @@ export default function DevicesPage() {
                 }}
               >
                 <span className="cell-check" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
-                  <input type="checkbox" checked={bulkSelected.includes(d.id)} onChange={() => toggleBulk(d.id)} aria-label={`Seleccionar ${d.name}`} />
+                  {canEdit && <input type="checkbox" checked={bulkSelected.includes(d.id)} onChange={() => toggleBulk(d.id)} aria-label={`Seleccionar ${d.name}`} />}
                 </span>
                 <span><StatusBadge status={d.is_acknowledged && d.status === 'down' ? 'acknowledged' : d.status} /></span>
                 <span className="cell-main"><b>{d.name}</b>{d.is_monitoring_enabled === false && <small>monitorización pausada</small>}</span>
@@ -405,12 +423,12 @@ export default function DevicesPage() {
                 <span>{detail.status_reason}</span>
               </div>
               <div className="device-detail-actions">
-                <Button variant="secondary" size="sm" onClick={() => ack(detail)}><Check size={14} /> {detail.is_acknowledged ? 'Quitar ack' : 'Reconocer'}</Button>
-                <Button variant="secondary" size="sm" onClick={() => poll(detail.id)}><RefreshCcw size={14} /> Sondear</Button>
-                <Button variant="secondary" size="sm" onClick={() => setToolsOpen(true)}><Wrench size={14} /> Diagnóstico</Button>
+                {canEdit && <Button variant="secondary" size="sm" onClick={() => ack(detail)}><Check size={14} /> {detail.is_acknowledged ? 'Quitar ack' : 'Reconocer'}</Button>}
+                {canEdit && <Button variant="secondary" size="sm" onClick={() => poll(detail.id)}><RefreshCcw size={14} /> Sondear</Button>}
+                {canEdit && <Button variant="secondary" size="sm" onClick={() => setToolsOpen(true)}><Wrench size={14} /> Diagnóstico</Button>}
                 <Button variant="secondary" size="sm" disabled={!detail.snmp_profile_id} onClick={() => setSnmpOpen(true)} title={detail.snmp_profile_id ? 'Inventario SNMP' : 'Sin perfil SNMP'}><Database size={14} /> SNMP</Button>
-                <Button variant="secondary" size="sm" onClick={() => openEdit(detail)}><Pencil size={14} /> Editar</Button>
-                <Button variant="danger" size="sm" onClick={() => void removeDevice(detail)} disabled={saving}><Trash2 size={14} /> Eliminar</Button>
+                {canEdit && <Button variant="secondary" size="sm" onClick={() => openEdit(detail)}><Pencil size={14} /> Editar</Button>}
+                {canEdit && <Button variant="danger" size="sm" onClick={() => void removeDevice(detail)} disabled={saving}><Trash2 size={14} /> Eliminar</Button>}
               </div>
             </div>
             <div className="detail-grid">
@@ -423,18 +441,13 @@ export default function DevicesPage() {
               <KeyValue k="Etiquetas" v={detail.tags?.length ? detail.tags.map(t => <span key={t} className="mini-tag">{t}</span>) : '—'} />
             </div>
             {detail.notes && <div className="notes-box">{detail.notes}</div>}
-            <div className="section-label">Accesos y herramientas</div>
-            <DeviceAccessPanel deviceId={detail.id} deviceName={detail.name} host={detail.primary_ip} />
+            {canEdit && <>
+              <div className="section-label">Accesos y herramientas</div>
+              <DeviceAccessPanel deviceId={detail.id} deviceName={detail.name} host={detail.primary_ip} />
+            </>}
             <div className="section-label">Sondas</div>
-            <div className="service-list compact">
-              {detail.services.map((s: DeviceService) => (
-                <div key={s.id} className="service-row static">
-                  <StatusDot status={s.status} />
-                  <div className="service-row-main"><b>{s.name || s.probe_name}</b><span>{s.probe_type} · cada {s.interval_sec}s</span></div>
-                  <div className="service-row-value">{s.last_value ? s.last_value.toFixed(1) : '—'}<small>{s.unit}</small></div>
-                </div>
-              ))}
-            </div>
+            {canEdit && <span className="field-hint">Añade, edita o quita sondas del dispositivo.</span>}
+            <DeviceServiceManager deviceId={detail.id} canEdit={canEdit} onChanged={refreshDetail} />
             <div className="section-label">Objetos personalizados</div>
             <div className="custom-fields">
               {Object.entries(detail.custom_fields || {}).map(([k, v]) => <span key={k}><b>{k}</b>{String(v)}</span>)}

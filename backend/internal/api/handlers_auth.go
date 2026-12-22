@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +15,16 @@ import (
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+}
+
+func loginClientIP(r *http.Request) string {
+	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+		return v
+	}
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
 }
 
 var dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("netmonitor-dummy-password"), bcrypt.DefaultCost)
@@ -32,6 +44,16 @@ func (s *Server) auditLogin(r *http.Request, username, status string) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	ip := loginClientIP(r)
+	if ok, retry := s.loginGuard.Allowed(ip); !ok {
+		secs := int(retry.Seconds()) + 1
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		writeError(w, http.StatusTooManyRequests, "demasiados intentos fallidos; inténtalo de nuevo más tarde")
+		return
+	}
 	var req loginRequest
 	if err := decodeBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid body")
@@ -48,15 +70,18 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	`, req.Username).Scan(&id, &hash, &display, &role, &restrictMaps, &restrictGroups, &restrictDevices, &allowedProbeTypes, &tokenVersion)
 	if err != nil {
 		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(req.Password))
+		s.loginGuard.Fail(ip)
 		s.auditLogin(r, req.Username, "401")
 		writeError(w, http.StatusUnauthorized, "usuario o contraseña incorrectos")
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
+		s.loginGuard.Fail(ip)
 		s.auditLogin(r, req.Username, "401")
 		writeError(w, http.StatusUnauthorized, "usuario o contraseña incorrectos")
 		return
 	}
+	s.loginGuard.Success(ip)
 	token, err := auth.Issue(s.cfg.JWTSecret, id, req.Username, role, tokenVersion)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not issue token")

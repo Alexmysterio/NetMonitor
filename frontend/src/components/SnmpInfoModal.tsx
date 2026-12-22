@@ -120,7 +120,10 @@ export default function SnmpInfoModal({
                         <td className="mono">{iface.if_index}</td>
                         <td>
                           <b>{iface.name}</b>
-                          {(iface.alias || iface.descr) && <small>{iface.alias || iface.descr}</small>}
+                          {(() => {
+                            const detail = Array.from(new Set([iface.alias, iface.descr].map(v => (v || '').trim()).filter(Boolean))).join(' · ')
+                            return detail ? <small>{detail}</small> : null
+                          })()}
                         </td>
                         <td className="mono">{iface.mac || '—'}</td>
                         <td>{ifTypeLabel(iface.type)}</td>

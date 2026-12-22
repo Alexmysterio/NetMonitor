@@ -40,6 +40,10 @@ type Config struct {
 	LeaderElection        bool
 	ReportDir             string
 	AllowInsecureDefaults bool
+	CORSAllowedOrigins    []string
+	EventRetentionDays    int
+	TrapRetentionDays     int
+	AuditRetentionDays    int
 }
 
 func env(key, fallback string) string {
@@ -85,6 +89,23 @@ func envIntAllowZero(key string, fallback int) int {
 	return n
 }
 
+func envList(key string) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n'
+	})
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func Load() Config {
 	return Config{
 		Env:                   env("APP_ENV", "development"),
@@ -118,6 +139,10 @@ func Load() Config {
 		LeaderElection:        envBool("CORE_LEADER_ELECTION", false),
 		ReportDir:             env("REPORT_DIR", "./reports"),
 		AllowInsecureDefaults: envBool("ALLOW_INSECURE_DEFAULTS", false),
+		CORSAllowedOrigins:    envList("CORS_ALLOWED_ORIGINS"),
+		EventRetentionDays:    envIntAllowZero("EVENT_RETENTION_DAYS", 90),
+		TrapRetentionDays:     envIntAllowZero("TRAP_RETENTION_DAYS", 90),
+		AuditRetentionDays:    envIntAllowZero("AUDIT_RETENTION_DAYS", 365),
 	}
 }
 

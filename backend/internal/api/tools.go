@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -32,26 +33,52 @@ type snmpProfileRow struct {
 	V3AuthPass  string
 	V3PrivProto string
 	V3PrivPass  string
+	V3Context   string
+}
+
+func snmpV3MsgFlags(level string) gosnmp.SnmpV3MsgFlags {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "noauthnopriv", "noauth", "none":
+		return gosnmp.NoAuthNoPriv
+	case "authnopriv":
+		return gosnmp.AuthNoPriv
+	default:
+		return gosnmp.AuthPriv
+	}
 }
 
 func (s *Server) loadSNMPProfile(ctx context.Context, deviceID string) (snmpProfileRow, string, error) {
 	var p snmpProfileRow
 	var ip string
 	err := s.pool.QueryRow(ctx, `
-		SELECT host(d.primary_ip), COALESCE(sp.version,'v2c'), COALESCE(sp.port,161), COALESCE(sp.community,'public'),
+		SELECT host(d.primary_ip), sp.version, sp.port, sp.community,
 		       COALESCE(sp.v3_username,''), COALESCE(sp.v3_security_level,''), COALESCE(sp.v3_auth_protocol,''),
-		       COALESCE(sp.v3_auth_pass,''), COALESCE(sp.v3_priv_protocol,''), COALESCE(sp.v3_priv_pass,'')
-		FROM devices d LEFT JOIN snmp_profiles sp ON sp.id=d.snmp_profile_id
+		       COALESCE(sp.v3_auth_pass,''), COALESCE(sp.v3_priv_protocol,''), COALESCE(sp.v3_priv_pass,''),
+		       COALESCE(sp.v3_context_name,'')
+		FROM devices d
+		JOIN snmp_profiles sp ON sp.id=d.snmp_profile_id
 		WHERE d.id=$1
 	`, deviceID).Scan(&ip, &p.Version, &p.Port, &p.Community, &p.V3User, &p.V3SecLevel,
-		&p.V3AuthProto, &p.V3AuthPass, &p.V3PrivProto, &p.V3PrivPass)
-	p.Community, _ = secure.Decrypt(p.Community)
-	p.V3AuthPass, _ = secure.Decrypt(p.V3AuthPass)
-	p.V3PrivPass, _ = secure.Decrypt(p.V3PrivPass)
-	return p, ip, err
+		&p.V3AuthProto, &p.V3AuthPass, &p.V3PrivProto, &p.V3PrivPass, &p.V3Context)
+	if err != nil {
+		return p, ip, err
+	}
+	if p.Community, err = secure.Decrypt(p.Community); err != nil {
+		return p, ip, err
+	}
+	if p.V3AuthPass, err = secure.Decrypt(p.V3AuthPass); err != nil {
+		return p, ip, err
+	}
+	if p.V3PrivPass, err = secure.Decrypt(p.V3PrivPass); err != nil {
+		return p, ip, err
+	}
+	return p, ip, nil
 }
 
 func (s *Server) snmpWalk(w http.ResponseWriter, r *http.Request) {
+	if !s.allowToolRequest(w, r) {
+		return
+	}
 	var req struct {
 		DeviceID string `json:"device_id"`
 		OID      string `json:"oid"`
@@ -80,7 +107,8 @@ func (s *Server) snmpWalk(w http.ResponseWriter, r *http.Request) {
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
-		g.MsgFlags = gosnmp.AuthPriv
+		g.MsgFlags = snmpV3MsgFlags(profile.V3SecLevel)
+		g.ContextName = profile.V3Context
 		g.SecurityParameters = &gosnmp.UsmSecurityParameters{
 			UserName:                 profile.V3User,
 			AuthenticationProtocol:   authProto(profile.V3AuthProto),
@@ -117,6 +145,9 @@ func (s *Server) snmpWalk(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) evaluateDSL(w http.ResponseWriter, r *http.Request) {
+	if !s.allowToolRequest(w, r) {
+		return
+	}
 	var req struct {
 		DeviceID   string `json:"device_id"`
 		Expression string `json:"expression"`
@@ -157,6 +188,9 @@ func (s *Server) evaluateDSL(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) pingTool(w http.ResponseWriter, r *http.Request) {
+	if !s.allowToolRequest(w, r) {
+		return
+	}
 	var req struct {
 		Host  string `json:"host"`
 		Count int    `json:"count"`
@@ -172,7 +206,16 @@ func (s *Server) pingTool(w http.ResponseWriter, r *http.Request) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	pinger, err := probing.NewPinger(host)
+	ips, resolveErr := resolveAllowedIPs(r.Context(), host)
+	if errors.Is(resolveErr, errBlockedTarget) {
+		writeError(w, http.StatusBadRequest, "destino no permitido")
+		return
+	}
+	if resolveErr != nil {
+		writeError(w, http.StatusBadRequest, resolveErr.Error())
+		return
+	}
+	pinger, err := probing.NewPinger(ips[0].String())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -195,6 +238,9 @@ func (s *Server) pingTool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) dnsTool(w http.ResponseWriter, r *http.Request) {
+	if !s.allowToolRequest(w, r) {
+		return
+	}
 	var req struct {
 		Host string `json:"host"`
 	}
@@ -268,6 +314,9 @@ func (s *Server) dnsTool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tcpTool(w http.ResponseWriter, r *http.Request) {
+	if !s.allowToolRequest(w, r) {
+		return
+	}
 	var req struct {
 		Host      string `json:"host"`
 		Port      int    `json:"port"`
@@ -288,9 +337,24 @@ func (s *Server) tcpTool(w http.ResponseWriter, r *http.Request) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	address := net.JoinHostPort(host, strconv.Itoa(req.Port))
+	ips, resolveErr := resolveAllowedIPs(r.Context(), host)
+	if errors.Is(resolveErr, errBlockedTarget) {
+		writeError(w, http.StatusBadRequest, "destino no permitido")
+		return
+	}
 	start := time.Now()
-	conn, err := net.DialTimeout("tcp", address, time.Duration(req.TimeoutMS)*time.Millisecond)
+	var conn net.Conn
+	var err error
+	if resolveErr != nil {
+		err = resolveErr
+	} else {
+		for _, ip := range ips {
+			conn, err = net.DialTimeout("tcp", net.JoinHostPort(ip.String(), strconv.Itoa(req.Port)), time.Duration(req.TimeoutMS)*time.Millisecond)
+			if err == nil {
+				break
+			}
+		}
+	}
 	latency := float64(time.Since(start).Microseconds()) / 1000
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{
@@ -307,6 +371,9 @@ func (s *Server) tcpTool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) httpTool(w http.ResponseWriter, r *http.Request) {
+	if !s.allowToolRequest(w, r) {
+		return
+	}
 	var req struct {
 		URL       string `json:"url"`
 		TimeoutMS int    `json:"timeout_ms"`
@@ -322,8 +389,22 @@ func (s *Server) httpTool(w http.ResponseWriter, r *http.Request) {
 	if req.TimeoutMS <= 0 || req.TimeoutMS > 20000 {
 		req.TimeoutMS = 8000
 	}
+	if err := validateToolURL(r.Context(), raw); err != nil {
+		if errors.Is(err, errBlockedTarget) {
+			writeError(w, http.StatusBadRequest, "destino no permitido")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{
+			"url": raw, "ok": false, "error": err.Error(),
+		}})
+		return
+	}
+	timeout := time.Duration(req.TimeoutMS) * time.Millisecond
 	client := &http.Client{
-		Timeout: time.Duration(req.TimeoutMS) * time.Millisecond,
+		Timeout: timeout,
+		Transport: &http.Transport{
+			DialContext: safeToolDialContext(timeout),
+		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return fmt.Errorf("demasiadas redirecciones")
@@ -371,6 +452,9 @@ func (s *Server) httpTool(w http.ResponseWriter, r *http.Request) {
 var traceMu sync.Mutex
 
 func (s *Server) tracerouteTool(w http.ResponseWriter, r *http.Request) {
+	if !s.allowToolRequest(w, r) {
+		return
+	}
 	var req struct {
 		Host      string `json:"host"`
 		MaxHops   int    `json:"max_hops"`
@@ -390,6 +474,10 @@ func (s *Server) tracerouteTool(w http.ResponseWriter, r *http.Request) {
 	ipAddr, err := net.ResolveIPAddr("ip4", host)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if isBlockedToolIP(ipAddr.IP) {
+		writeError(w, http.StatusBadRequest, "destino no permitido")
 		return
 	}
 	ip := ipAddr.IP.To4()

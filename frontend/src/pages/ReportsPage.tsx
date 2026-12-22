@@ -17,6 +17,7 @@ import {
 import { apiGet, apiSend, getToken, getUser } from '../api'
 import { confirmAction } from '../confirm'
 import type {
+  Device,
   MapInfo,
   ReportClient,
   ReportDevice,
@@ -40,7 +41,7 @@ const EMPTY_SCHEDULE = {
   range_days: 30, map_id: '', client_id: '', include_interfaces: true, export_external: false, is_enabled: true,
 }
 
-const EMPTY_CLIENT = { name: '', description: '', map_ids: [] as string[], tags: [] as string[], target_pct: 99.5 }
+const EMPTY_CLIENT = { name: '', description: '', device_ids: [] as string[], map_ids: [] as string[], tags: [] as string[], target_pct: 99.5 }
 const EMPTY_STORAGE: ReportStorageConfig = {
   type: 'local', endpoint: '', region: 'us-east-1', bucket: '', prefix: '', access_key: '', secret_key: '',
   path: '', public_base_url: '', path_style: true,
@@ -94,6 +95,7 @@ function safeExternalURL(raw: string) {
 
 export default function ReportsPage() {
   const isAdmin = getUser()?.role === 'admin'
+  const isViewer = getUser()?.role === 'viewer'
   const [tab, setTab] = useState<Tab>('overview')
   const [rangeKey, setRangeKey] = useState<RangeKey>('30d')
   const [customFrom, setCustomFrom] = useState(new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10))
@@ -102,6 +104,7 @@ export default function ReportsPage() {
   const [refreshNonce, setRefreshNonce] = useState(0)
   const [maps, setMaps] = useState<MapInfo[]>([])
   const [clients, setClients] = useState<SLAClient[]>([])
+  const [slaDevices, setSlaDevices] = useState<Device[]>([])
   const [summary, setSummary] = useState<ReportSummary | null>(null)
   const [devices, setDevices] = useState<ReportDevice[]>([])
   const [clientRows, setClientRows] = useState<ReportClient[]>([])
@@ -124,6 +127,7 @@ export default function ReportsPage() {
   const [generateForm, setGenerateForm] = useState({ report_type: 'sla', format: 'pdf', include_interfaces: true, export_external: false })
   const [storage, setStorage] = useState<ReportStorageConfig>({ ...EMPTY_STORAGE })
   const [hasSecret, setHasSecret] = useState(false)
+  const [reportDir, setReportDir] = useState('')
 
   const dates = useMemo(() => rangeToDates(rangeKey, customFrom, customTo), [rangeKey, customFrom, customTo, refreshNonce])
   const query = useMemo(() => {
@@ -145,12 +149,13 @@ export default function ReportsPage() {
         const [d, m] = await Promise.all([apiGet<{ devices: ReportDevice[] }>(`/reports/devices?${query}`), apiGet<MapInfo[]>('/maps')])
         setDevices(d.devices || []); setMaps(m)
       } else if (tab === 'clients') {
-        const [c, sc, m] = await Promise.all([
+        const [c, sc, m, devs] = await Promise.all([
           apiGet<{ clients: ReportClient[] }>(`/reports/clients?${query}`),
           apiGet<SLAClient[]>('/reports/sla-clients'),
           apiGet<MapInfo[]>('/maps'),
+          apiGet<Device[]>('/devices').catch(() => []),
         ])
-        setClientRows(c.clients || []); setClients(sc); setMaps(m)
+        setClientRows(c.clients || []); setClients(sc); setMaps(m); setSlaDevices(devs)
       } else if (tab === 'interfaces') {
         const [i, m] = await Promise.all([apiGet<{ interfaces: ReportInterface[] }>(`/reports/interfaces?${query}`), apiGet<MapInfo[]>('/maps')])
         setInterfaces(i.interfaces || []); setMaps(m)
@@ -169,6 +174,7 @@ export default function ReportsPage() {
         const data = await apiGet<ReportStorageResponse>('/reports/storage')
         setStorage({ ...EMPTY_STORAGE, ...data.config, secret_key: '' })
         setHasSecret(data.has_secret)
+        setReportDir(data.report_dir || '')
       }
     } catch (e) { setError((e as Error).message) } finally { setLoading(false) }
   }
@@ -176,7 +182,7 @@ export default function ReportsPage() {
 
   const openClient = (client?: SLAClient) => {
     setEditingClient(client || null)
-    setClientForm(client ? { name: client.name, description: client.description, map_ids: client.map_ids || [], tags: client.tags || [], target_pct: client.target_pct } : { ...EMPTY_CLIENT })
+    setClientForm(client ? { name: client.name, description: client.description, device_ids: client.device_ids || [], map_ids: client.map_ids || [], tags: client.tags || [], target_pct: client.target_pct } : { ...EMPTY_CLIENT })
     setClientOpen(true)
   }
 
@@ -300,14 +306,14 @@ export default function ReportsPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">Fase 3 · Analítica</span>
+          <span className="eyebrow">Analítica</span>
           <h1>Informes avanzados</h1>
           <p className="page-subtitle">Disponibilidad, SLA por cliente, interfaces, comparativas mensuales y PDF programado.</p>
         </div>
         <div className="page-head-actions">
           <Button variant="secondary" onClick={() => setRefreshNonce(n => n + 1)}><RefreshCw size={14} /> Actualizar</Button>
-          <Button variant="secondary" onClick={() => setGenerateOpen(true)}><FileText size={14} /> Generar PDF</Button>
-          <Button variant="primary" onClick={() => void exportCSV(tab === 'interfaces' ? 'interfaces' : tab === 'clients' ? 'clients' : tab === 'monthly' ? 'executive' : 'sla')} disabled={busy === 'export'}><Download size={14} /> CSV</Button>
+          {!isViewer && <Button variant="secondary" onClick={() => setGenerateOpen(true)}><FileText size={14} /> Generar PDF</Button>}
+          {!isViewer && <Button variant="primary" onClick={() => void exportCSV(tab === 'interfaces' ? 'interfaces' : tab === 'clients' ? 'clients' : tab === 'monthly' ? 'executive' : 'sla')} disabled={busy === 'export'}><Download size={14} /> CSV</Button>}
         </div>
       </div>
 
@@ -382,7 +388,7 @@ export default function ReportsPage() {
         {tab === 'clients' && (
           <>
             <div className="table-card">
-              <div className="table-toolbar"><b>Clientes SLA</b><Button size="sm" variant="primary" onClick={() => openClient()}><Plus size={13} /> Nuevo cliente</Button></div>
+              <div className="table-toolbar"><b>Clientes SLA</b>{isAdmin && <Button size="sm" variant="primary" onClick={() => openClient()}><Plus size={13} /> Nuevo cliente</Button>}</div>
               <div className="data-table report-clients-table">
                 <div className="data-row head"><span>Cliente</span><span>Equipos</span><span>Incidencias</span><span>Disponibilidad</span><span>Objetivo</span><span>Estado</span><span /></div>
                 {clientRows.map(c => (
@@ -393,7 +399,7 @@ export default function ReportsPage() {
                     <span className={`mono ${percentClass(c.availability_pct)}`}>{c.availability_pct.toFixed(3)} %</span>
                     <span className="mono">{c.target_pct.toFixed(2)} %</span>
                     <span><StatusBadge status={c.compliant ? 'up' : 'down'} text={c.compliant ? 'Cumple' : 'No cumple'} /></span>
-                    <span className="row-actions">{clients.filter(x => x.id === c.id).map(x => <span key={x.id} className="row-actions"><Button size="sm" variant="ghost" onClick={() => openClient(x)}>Editar</Button><Button size="sm" variant="ghost" onClick={() => void deleteClient(x)}><Trash2 size={13} /></Button></span>)}</span>
+                    <span className="row-actions">{isAdmin && clients.filter(x => x.id === c.id).map(x => <span key={x.id} className="row-actions"><Button size="sm" variant="ghost" onClick={() => openClient(x)}>Editar</Button><Button size="sm" variant="ghost" onClick={() => void deleteClient(x)}><Trash2 size={13} /></Button></span>)}</span>
                   </div>
                 ))}
                 {!clientRows.length && <EmptyState title="Sin clientes SLA" message="Crea un cliente con filtro por mapa o etiqueta para medir su disponibilidad." icon={<Users size={24} />} />}
@@ -403,7 +409,7 @@ export default function ReportsPage() {
               <div className="table-toolbar"><b>Definiciones de clientes</b><span className="muted small">Los filtros vacíos incluyen todos los equipos.</span></div>
               <div className="data-table report-clients-table">
                 <div className="data-row head"><span>Cliente</span><span>Mapas</span><span>Etiquetas</span><span>Objetivo</span><span /></div>
-                {clients.map(c => <div className="data-row" key={c.id}><span className="cell-main"><b>{c.name}</b><small>{c.description}</small></span><span className="muted small">{c.map_ids.length ? maps.filter(m => c.map_ids.includes(m.id)).map(m => m.name).join(', ') : 'Todos'}</span><span className="muted small">{c.tags.join(', ') || 'Todas'}</span><span className="mono">{c.target_pct.toFixed(2)} %</span><span className="row-actions"><Button size="sm" variant="ghost" onClick={() => openClient(c)}>Editar</Button><Button size="sm" variant="ghost" onClick={() => void deleteClient(c)}><Trash2 size={13} /></Button></span></div>)}
+                {clients.map(c => <div className="data-row" key={c.id}><span className="cell-main"><b>{c.name}</b><small>{c.description}</small></span><span className="muted small">{c.map_ids.length ? maps.filter(m => c.map_ids.includes(m.id)).map(m => m.name).join(', ') : 'Todos'}</span><span className="muted small">{c.tags.join(', ') || 'Todas'}</span><span className="mono">{c.target_pct.toFixed(2)} %</span><span className="row-actions">{isAdmin && <><Button size="sm" variant="ghost" onClick={() => openClient(c)}>Editar</Button><Button size="sm" variant="ghost" onClick={() => void deleteClient(c)}><Trash2 size={13} /></Button></>}</span></div>)}
               </div>
             </div>
           </>
@@ -488,7 +494,7 @@ export default function ReportsPage() {
               <div><h3>Almacenamiento externo</h3><p className="muted small">Copia los informes generados a un directorio local o a S3/MinIO con Signature V4. Las credenciales se cifran en reposo.</p></div>
               <div className="form-grid two">
                 <Field label="Tipo"><select className="input" value={storage.type} onChange={e => setStorage({ ...storage, type: e.target.value })}><option value="local">Directorio local</option><option value="s3">S3 / MinIO</option></select></Field>
-                <Field label="Ruta local" hint="Solo para tipo local. Puede ser un volumen montado."><input className="input mono" value={storage.path} onChange={e => setStorage({ ...storage, path: e.target.value })} /></Field>
+                <Field label="Ruta local" hint={reportDir ? `Debe estar dentro de REPORT_DIR (${reportDir}).` : 'Debe estar dentro de REPORT_DIR configurado en el servidor.'}><input className="input mono" value={storage.path} onChange={e => setStorage({ ...storage, path: e.target.value })} /></Field>
                 {storage.type === 's3' && <>
                   <Field label="Endpoint"><input className="input mono" value={storage.endpoint} onChange={e => setStorage({ ...storage, endpoint: e.target.value })} placeholder="https://s3.eu-west-1.amazonaws.com" /></Field>
                   <Field label="Región"><input className="input mono" value={storage.region} onChange={e => setStorage({ ...storage, region: e.target.value })} /></Field>
@@ -513,6 +519,12 @@ export default function ReportsPage() {
         </div>
         <Field label="Descripción"><input className="input" value={clientForm.description} onChange={e => setClientForm({ ...clientForm, description: e.target.value })} /></Field>
         <Field label="Etiquetas incluidas" hint="Separadas por coma. Vacío = todas."><input className="input" value={clientForm.tags.join(', ')} onChange={e => setClientForm({ ...clientForm, tags: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} /></Field>
+        <Field label="Dispositivos incluidos" hint="Vacío = todos los dispositivos (combinado con mapas y etiquetas).">
+          <div className="target-picker compact" style={{ maxHeight: 180, overflowY: 'auto' }}>
+            {slaDevices.map(d => <label key={d.id} className={clientForm.device_ids.includes(d.id) ? 'selected' : ''}><input type="checkbox" checked={clientForm.device_ids.includes(d.id)} onChange={e => setClientForm({ ...clientForm, device_ids: e.target.checked ? [...clientForm.device_ids, d.id] : clientForm.device_ids.filter(x => x !== d.id) })} /><span><b>{d.name}</b><small className="mono">{d.primary_ip}</small></span></label>)}
+            {!slaDevices.length && <span className="muted small">No hay dispositivos disponibles.</span>}
+          </div>
+        </Field>
         <Field label="Mapas incluidos" hint="Vacío = todos los mapas.">
           <div className="target-picker compact">{maps.map(m => <label key={m.id} className={clientForm.map_ids.includes(m.id) ? 'selected' : ''}><input type="checkbox" checked={clientForm.map_ids.includes(m.id)} onChange={e => setClientForm({ ...clientForm, map_ids: e.target.checked ? [...clientForm.map_ids, m.id] : clientForm.map_ids.filter(x => x !== m.id) })} /><span><b>{m.name}</b><small>{m.counts.up + m.counts.down + (m.counts.acknowledged || 0) + m.counts.warning + m.counts.unreachable} equipos</small></span></label>)}</div>
         </Field>

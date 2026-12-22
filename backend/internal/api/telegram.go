@@ -211,7 +211,7 @@ func (s *Server) setupTelegramWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "los botones interactivos requieren una URL pública HTTPS. Configura PUBLIC_URL con tu dominio HTTPS (por ejemplo https://noc.tudominio.com) y reinicia NetMonitor")
 		return
 	}
-	if _, err := telegramCall(token, "setWebhook", map[string]any{"url": webhookURL, "allowed_updates": []string{"callback_query"}}); err != nil {
+	if _, err := telegramCall(token, "setWebhook", map[string]any{"url": webhookURL, "allowed_updates": []string{"callback_query", "message"}}); err != nil {
 		writeError(w, http.StatusBadGateway, "Telegram rechazó el webhook: "+err.Error())
 		return
 	}

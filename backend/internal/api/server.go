@@ -22,19 +22,30 @@ import (
 )
 
 type Server struct {
-	pool      *pgxpool.Pool
-	store     *state.Store
-	hub       *ws.Hub
-	agentMgr  *agents.Manager
-	cfg       config.Config
-	notifyAck func(context.Context, string)
+	pool        *pgxpool.Pool
+	store       *state.Store
+	hub         *ws.Hub
+	agentMgr    *agents.Manager
+	cfg         config.Config
+	notifyAck   func(context.Context, string)
+	notifyUnack func(context.Context, string)
+	loginGuard  *loginGuard
+	tools       *toolLimiter
 }
 
 func New(pool *pgxpool.Pool, store *state.Store, hub *ws.Hub, agentMgr *agents.Manager, cfg config.Config) *Server {
-	return &Server{pool: pool, store: store, hub: hub, agentMgr: agentMgr, cfg: cfg}
+	return &Server{
+		pool: pool, store: store, hub: hub, agentMgr: agentMgr, cfg: cfg,
+		loginGuard: newLoginGuard(10, 15*time.Minute),
+		tools:      newToolLimiter(),
+	}
 }
 
 func (s *Server) SetAckNotifier(fn func(context.Context, string)) { s.notifyAck = fn }
+
+// SetUnackNotifier refreshes derived state (map summaries and WebSocket state)
+// after an acknowledgement is removed.
+func (s *Server) SetUnackNotifier(fn func(context.Context, string)) { s.notifyUnack = fn }
 
 func (s *Server) AgentWSHandler() http.Handler {
 	return http.HandlerFunc(s.handleAgentWS)
@@ -47,14 +58,16 @@ func (s *Server) Router() http.Handler {
 	r.Use(requestLogger)
 	r.Use(middleware.Recoverer)
 	r.Use(selectiveTimeout)
-	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"*"},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key"},
-		ExposedHeaders:   []string{"Link"},
-		AllowCredentials: false,
-		MaxAge:           300,
-	}))
+	if len(s.cfg.CORSAllowedOrigins) > 0 {
+		r.Use(cors.Handler(cors.Options{
+			AllowedOrigins:   s.cfg.CORSAllowedOrigins,
+			AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+			AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key"},
+			ExposedHeaders:   []string{"Link"},
+			AllowCredentials: false,
+			MaxAge:           300,
+		}))
+	}
 
 	r.Get("/api/v1/health", s.health)
 	r.Get("/api/v1/openapi.json", s.openapi)
@@ -141,6 +154,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/devices/{id}/snmp-info", s.deviceSNMPInfo)
 		r.Get("/devices/{id}/services", s.listServices)
 		r.Post("/devices/{id}/services", s.addService)
+		r.Patch("/devices/{id}/services/{serviceID}", s.updateService)
 		r.Post("/devices/{id}/ensure-probe", s.ensureDeviceProbe)
 		r.Delete("/devices/{id}/services/{serviceID}", s.deleteService)
 		r.Get("/devices/{id}/credentials", s.listDeviceCredentials)
@@ -149,15 +163,17 @@ func (s *Server) Router() http.Handler {
 		r.Post("/devices/{id}/credentials/{kind}/reveal", s.revealDeviceCredential)
 
 		r.Get("/device-types", s.listDeviceTypes)
-		r.Post("/device-types", s.createDeviceType)
-		r.Put("/device-types/{id}", s.updateDeviceType)
-		r.Delete("/device-types/{id}", s.deleteDeviceType)
+		r.With(s.adminOnly).Post("/device-types", s.createDeviceType)
+		r.With(s.adminOnly).Put("/device-types/{id}", s.updateDeviceType)
+		r.With(s.adminOnly).Delete("/device-types/{id}", s.deleteDeviceType)
 		r.Get("/probes", s.listProbes)
 		r.Post("/probes", s.createProbe)
 		r.Put("/probes/{id}", s.updateProbe)
 		r.Delete("/probes/{id}", s.deleteProbe)
 		r.Get("/functions", s.listFunctions)
 		r.Post("/functions", s.createFunction)
+		r.Put("/functions/{id}", s.updateFunction)
+		r.Delete("/functions/{id}", s.deleteFunction)
 		r.Get("/snmp-profiles", s.listSNMPProfiles)
 		r.With(s.adminOnly).Post("/snmp-profiles", s.createSNMPProfile)
 		r.With(s.adminOnly).Put("/snmp-profiles/{id}", s.updateSNMPProfile)
@@ -292,6 +308,7 @@ func (s *Server) Router() http.Handler {
 		r.With(s.adminOnly).Delete("/notification-channels/{id}", s.deleteChannel)
 		r.With(s.adminOnly).Post("/notification-channels/{id}/test", s.testChannel)
 		r.With(s.adminOnly).Post("/notification-channels/{id}/telegram-webhook", s.setupTelegramWebhook)
+		r.With(s.adminOnly).Get("/notification-deliveries", s.listNotificationDeliveries)
 
 		r.Post("/tools/snmp-walk", s.snmpWalk)
 		r.Post("/tools/evaluate-dsl", s.evaluateDSL)

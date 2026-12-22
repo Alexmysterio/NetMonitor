@@ -105,6 +105,7 @@ func main() {
 
 	srv := api.New(pool, store, hub, agentMgr, cfg)
 	srv.SetAckNotifier(p.NotifyAck)
+	srv.SetUnackNotifier(p.NotifyUnack)
 	srv.StartBackground(ctx)
 	if cfg.AgentTLSEnabled {
 		go startAgentTLS(cfg, srv)

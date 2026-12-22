@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -69,10 +70,43 @@ func resolveMetricWindow(r *http.Request) (metricWindow, error) {
 	return metricWindow{Interval: interval, From: from, To: to}, nil
 }
 
+// canAccessLink checks both map scope and, for users restricted by device or
+// group, every device participating in the link.
+func (s *Server) canAccessLink(ctx context.Context, user auth.User, linkID string) bool {
+	var mapID, sourceDevice, targetDevice, masterDevice string
+	err := s.pool.QueryRow(ctx, `
+		SELECT l.map_id::text, COALESCE(se.device_id::text,''),
+		       COALESCE(te.device_id::text,''), COALESCE(l.master_device_id::text,'')
+		FROM map_links l
+		LEFT JOIN map_elements se ON se.id=l.source_element_id
+		LEFT JOIN map_elements te ON te.id=l.target_element_id
+		WHERE l.id=$1
+	`, linkID).Scan(&mapID, &sourceDevice, &targetDevice, &masterDevice)
+	if err != nil {
+		return false
+	}
+	if !s.canAccessMap(ctx, user, mapID) {
+		return false
+	}
+	if user.Role == "admin" || (!user.RestrictDevices && !user.RestrictGroups) {
+		return true
+	}
+	for _, deviceID := range []string{sourceDevice, targetDevice, masterDevice} {
+		if deviceID != "" && !s.canAccessDevice(ctx, user, deviceID) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) metricsCatalog(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFrom(r.Context())
 	allowedMaps, mapRestricted := s.allowedMapIDs(r.Context(), user)
 	allowedDevices, deviceRestricted := s.allowedDeviceIDs(r.Context(), user)
+	allowedProbeTypes := user.AllowedProbeTypes
+	if allowedProbeTypes == nil {
+		allowedProbeTypes = []string{}
+	}
 	var mapArg, deviceArg any
 	if mapRestricted {
 		mapArg = stringSetKeys(allowedMaps)
@@ -90,8 +124,9 @@ func (s *Server) metricsCatalog(w http.ResponseWriter, r *http.Request) {
 		WHERE ($1::uuid[] IS NULL OR d.id = ANY($1::uuid[]))
 		  AND ($2::uuid[] IS NULL OR EXISTS (
 		      SELECT 1 FROM map_elements me WHERE me.device_id=d.id AND me.map_id = ANY($2::uuid[])))
+		  AND (cardinality($3::text[])=0 OR p.probe_type = ANY($3::text[]))
 		ORDER BY d.name, p.name
-	`, deviceArg, mapArg)
+	`, deviceArg, mapArg, allowedProbeTypes)
 	if err == nil {
 		for rows.Next() {
 			var deviceID, deviceName, ip, serviceID, name, probeType, unit string
@@ -136,7 +171,8 @@ func (s *Server) metricsCatalog(w http.ResponseWriter, r *http.Request) {
 		LEFT JOIN devices td ON td.id=te.device_id
 		WHERE ($1::uuid[] IS NULL OR m.id = ANY($1::uuid[]))
 		  AND ($2::uuid[] IS NULL OR (
-		      EXISTS (
+		      (l.master_device_id IS NULL OR l.master_device_id = ANY($2::uuid[]))
+		      AND EXISTS (
 		          SELECT 1 FROM map_elements lime
 		          WHERE lime.id IN (l.source_element_id, l.target_element_id)
 		            AND lime.device_id = ANY($2::uuid[]))
@@ -202,8 +238,12 @@ func (s *Server) metricsCompare(w http.ResponseWriter, r *http.Request) {
 		kind, id := parts[0], parts[1]
 		switch kind {
 		case "service":
-			var deviceID string
-			if err := s.pool.QueryRow(r.Context(), `SELECT device_id::text FROM device_services WHERE id=$1`, id).Scan(&deviceID); err != nil || !s.canAccessDevice(r.Context(), user, deviceID) {
+			var deviceID, probeType string
+			if err := s.pool.QueryRow(r.Context(), `
+				SELECT ds.device_id::text, p.probe_type
+				FROM device_services ds JOIN probes p ON p.id=ds.probe_id
+				WHERE ds.id=$1
+			`, id).Scan(&deviceID, &probeType); err != nil || !s.canAccessDevice(r.Context(), user, deviceID) || !probeTypeAllowed(user, probeType) {
 				continue
 			}
 			points, label, unit, qerr := s.queryServiceSeries(r, id, window)
@@ -211,8 +251,7 @@ func (s *Server) metricsCompare(w http.ResponseWriter, r *http.Request) {
 				out = append(out, map[string]any{"id": spec, "kind": kind, "label": label, "unit": unit, "points": points})
 			}
 		case "link":
-			var mapID string
-			if err := s.pool.QueryRow(r.Context(), `SELECT map_id::text FROM map_links WHERE id=$1`, id).Scan(&mapID); err != nil || !s.canAccessMap(r.Context(), user, mapID) {
+			if !s.canAccessLink(r.Context(), user, id) {
 				continue
 			}
 			dir := "rx"

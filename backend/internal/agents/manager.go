@@ -25,6 +25,7 @@ type SNMPConfig struct {
 	AuthPass  string `json:"auth_pass"`
 	PrivProto string `json:"priv_proto"`
 	PrivPass  string `json:"priv_pass"`
+	Context   string `json:"context_name"`
 }
 
 type Job struct {

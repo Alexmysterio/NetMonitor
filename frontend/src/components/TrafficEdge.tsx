@@ -33,9 +33,9 @@ function TrafficEdge({ id, data, selected, sourceX, sourceY, targetX, targetY, s
   const color = COLORS[level] || COLORS.normal
   const width = Math.max(1.8, Number(link.thickness || 2.5))
   const style = link.routing_style || 'straight'
-  let path = ''
-  let labelX = (sourceX + targetX) / 2
-  let labelY = (sourceY + targetY) / 2
+  let path: string
+  let labelX: number
+  let labelY: number
   if (style === 'orthogonal') {
     ;[path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 18 })
   } else if (style === 'bezier') {

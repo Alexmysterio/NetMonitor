@@ -4,7 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronRight,
   Circle,
   Clock3,
   Database,
@@ -14,7 +13,6 @@ import {
   Hexagon,
   Network,
   Pencil,
-  Plus,
   Radar,
   RefreshCcw,
   Search,
@@ -26,13 +24,14 @@ import {
 } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiGet, apiSend } from '../api'
-import type { CanvasData, CanvasElement, CanvasLink, Device, DeviceService, SnmpProfile, Shape } from '../types'
-import { Button, deviceTypeLabel, EmptyState, Field, formatBps, formatDuration, IconButton, KeyValue, Modal, StatusBadge, StatusDot, timeAgo, timeHM, statusClass } from '../ui'
+import type { CanvasData, CanvasElement, CanvasLink, Device, DeviceInterface, SnmpProfile, Shape } from '../types'
+import { Button, deviceTypeLabel, Field, formatBps, IconButton, KeyValue, Modal, StatusDot, timeAgo, statusClass } from '../ui'
 import SnmpInfoModal from './SnmpInfoModal'
 import SnmpInfoSections from './SnmpInfoSections'
 import NodeIcon from './NodeIcon'
 import DeviceAccessButtons from './DeviceAccessButtons'
 import DeviceAccessPanel from './DeviceAccessPanel'
+import DeviceServiceManager from './DeviceServiceManager'
 import ToolsModal from './ToolsModal'
 import { confirmAction } from '../confirm'
 
@@ -90,27 +89,49 @@ function MiscElementInspector({
   element,
   onRefresh,
   onClose,
+  readOnly,
 }: {
   mapId: string
   element: CanvasElement
   onRefresh: () => void
   onClose: () => void
+  readOnly?: boolean
 }) {
   const isZone = element.element_type === 'zone'
   const isNetwork = element.element_type === 'network'
+  const isText = element.element_type === 'text_label'
+  const initialStyle = (element.custom_style || {}) as Record<string, any>
   const [label, setLabel] = useState(element.label_template)
   const [cidr, setCidr] = useState(element.network_cidr || '')
   const [width, setWidth] = useState(Math.round(element.width))
   const [height, setHeight] = useState(Math.round(element.height))
   const [rotation, setRotation] = useState(Math.round(Number(element.rotation || 0)))
-  const [color, setColor] = useState(String((element.custom_style as any)?.color || (isNetwork ? '#0f766e' : '#94a3b8')))
-  const [fill, setFill] = useState(String((element.custom_style as any)?.fill || (isNetwork ? '#ecfdf5' : '#f8fafc')))
+  const [color, setColor] = useState(String(initialStyle.color || (isNetwork ? '#0f766e' : isZone ? '#94a3b8' : '#475569')))
+  const [fill, setFill] = useState(String(initialStyle.fill || (isNetwork ? '#ecfdf5' : isZone ? '#f8fafc' : '#ffffff')))
+  const [transparent, setTransparent] = useState(isText && !initialStyle.fill)
+  const [fontSize, setFontSize] = useState(Math.max(8, Number(initialStyle.fontSize) || 12))
+  const [bold, setBold] = useState(Boolean(initialStyle.bold))
+  const [italic, setItalic] = useState(Boolean(initialStyle.italic))
+  const [underline, setUnderline] = useState(Boolean(initialStyle.underline))
+  const [align, setAlign] = useState<'left' | 'center' | 'right'>(initialStyle.align === 'left' || initialStyle.align === 'right' ? initialStyle.align : 'center')
   const [saving, setSaving] = useState(false)
 
   const save = async () => {
     setSaving(true)
     try {
-      const style = isZone ? { color, fill, dashed: true } : isNetwork ? { color, fill } : { color, fontSize: 12 }
+      const style = isZone
+        ? { color, fill, dashed: true }
+        : isNetwork
+          ? { color, fill }
+          : {
+              color,
+              fontSize: Math.max(8, Number(fontSize) || 12),
+              bold,
+              italic,
+              underline,
+              align,
+              ...(transparent ? {} : { fill }),
+            }
       await apiSend(`/maps/${mapId}/elements/${element.id}`, 'PATCH', {
         label_template: label,
         width,
@@ -165,14 +186,50 @@ function MiscElementInspector({
           <Field label="Alto"><input className="input" type="number" value={height} onChange={e => setHeight(Number(e.target.value))} /></Field>
           <Field label="Rotación°"><input className="input" type="number" min={-180} max={180} value={rotation} onChange={e => setRotation(Number(e.target.value))} /></Field>
         </div>
-        <div className="inline-fields">
-          <Field label={isZone || isNetwork ? 'Borde' : 'Color'}>
-            <input className="input color-input" type="color" value={color} onChange={e => setColor(e.target.value)} />
-          </Field>
-          {(isZone || isNetwork) && <Field label="Relleno"><input className="input color-input" type="color" value={fill} onChange={e => setFill(e.target.value)} /></Field>}
-        </div>
-        <Button variant="primary" onClick={save} disabled={saving}><Check size={15} /> {saving ? 'Guardando…' : 'Aplicar cambios'}</Button>
-        <div className="inspector-danger"><Button variant="danger" size="sm" onClick={remove}><Trash2 size={14} /> Quitar del mapa</Button></div>
+        {isText && (
+          <>
+            <div className="section-label">Estilo de texto</div>
+            <div className="inline-fields">
+              <Field label="Tamaño (px)"><input className="input" type="number" min={8} max={96} value={fontSize} onChange={e => setFontSize(Number(e.target.value))} /></Field>
+              <Field label="Alineación">
+                <select className="input" value={align} onChange={e => setAlign(e.target.value as 'left' | 'center' | 'right')}>
+                  <option value="left">Izquierda</option>
+                  <option value="center">Centro</option>
+                  <option value="right">Derecha</option>
+                </select>
+              </Field>
+            </div>
+            <div className="text-format-row">
+              <button type="button" className={`format-btn ${bold ? 'active' : ''}`} onClick={() => setBold(!bold)} title="Negrita"><strong>B</strong></button>
+              <button type="button" className={`format-btn ${italic ? 'active' : ''}`} onClick={() => setItalic(!italic)} title="Cursiva"><em>I</em></button>
+              <button type="button" className={`format-btn ${underline ? 'active' : ''}`} onClick={() => setUnderline(!underline)} title="Subrayado"><u>U</u></button>
+            </div>
+            <div className="inline-fields">
+              <Field label="Color de texto"><input className="input color-input" type="color" value={color} onChange={e => setColor(e.target.value)} /></Field>
+              <Field label="Color de fondo"><input className="input color-input" type="color" value={fill} disabled={transparent} onChange={e => setFill(e.target.value)} /></Field>
+            </div>
+            <label className="check-label"><input type="checkbox" checked={transparent} onChange={e => setTransparent(e.target.checked)} /> Fondo transparente</label>
+            <div className="text-style-preview" style={{
+              color,
+              background: transparent ? 'transparent' : fill,
+              fontSize,
+              fontWeight: bold ? 700 : 400,
+              fontStyle: italic ? 'italic' : 'normal',
+              textDecoration: underline ? 'underline' : 'none',
+              textAlign: align,
+            }}>{label || 'Texto'}</div>
+          </>
+        )}
+        {!isText && (
+          <div className="inline-fields">
+            <Field label={isZone ? 'Borde' : 'Color'}>
+              <input className="input color-input" type="color" value={color} onChange={e => setColor(e.target.value)} />
+            </Field>
+            {(isZone || isNetwork) && <Field label="Relleno"><input className="input color-input" type="color" value={fill} onChange={e => setFill(e.target.value)} /></Field>}
+          </div>
+        )}
+        {!readOnly && <Button variant="primary" onClick={save} disabled={saving}><Check size={15} /> {saving ? 'Guardando…' : 'Aplicar cambios'}</Button>}
+        {!readOnly && <div className="inspector-danger"><Button variant="danger" size="sm" onClick={remove}><Trash2 size={14} /> Quitar del mapa</Button></div>}
       </div>
     </div>
   )
@@ -185,6 +242,7 @@ function ElementInspector({
   onClose,
   onNavigate,
   refreshKey,
+  readOnly,
 }: {
   mapId: string
   element: CanvasElement
@@ -192,6 +250,7 @@ function ElementInspector({
   onClose: () => void
   onNavigate: (id: string) => void
   refreshKey: number
+  readOnly?: boolean
 }) {
   const [device, setDevice] = useState<Device | null>(null)
   const [tab, setTab] = useState<'general' | 'services' | 'access' | 'snmp' | 'label'>('general')
@@ -204,9 +263,7 @@ function ElementInspector({
   const [saving, setSaving] = useState(false)
   const [selectedService, setSelectedService] = useState<string>('')
   const [metrics, setMetrics] = useState<any[]>([])
-  const [probes, setProbes] = useState<any[]>([])
   const [deviceTypes, setDeviceTypes] = useState<any[]>([])
-  const [newProbe, setNewProbe] = useState('')
   const [walkOpen, setWalkOpen] = useState(false)
   const [walkOid, setWalkOid] = useState('1.3.6.1.2.1.1')
   const [walkRows, setWalkRows] = useState<any[]>([])
@@ -258,12 +315,6 @@ function ElementInspector({
     }
     apiGet<any>(`/correlation/impact/${element.device_id}`).then(setImpact).catch(() => setImpact(null))
   }, [element.device_id, refreshKey])
-
-  useEffect(() => {
-    if (element.device_id && tab === 'services' && probes.length === 0) {
-      apiGet<any[]>('/probes').then(setProbes).catch(() => {})
-    }
-  }, [tab, element.device_id, probes.length])
 
   useEffect(() => {
     if (deviceTypes.length === 0) apiGet<any[]>('/device-types').then(setDeviceTypes).catch(() => {})
@@ -392,15 +443,6 @@ function ElementInspector({
     onRefresh()
   }
 
-  const addService = async () => {
-    if (!newProbe || !element.device_id) return
-    await apiSend(`/devices/${element.device_id}/services`, 'POST', { probe_id: newProbe, interval_sec: 30 })
-    setNewProbe('')
-    onRefresh()
-    const d = await apiGet<Device>(`/devices/${element.device_id}`)
-    setDevice(d)
-  }
-
   const runWalk = async () => {
     if (!element.device_id) return
     setWalkLoading(true)
@@ -480,15 +522,15 @@ function ElementInspector({
             <Field label="Ancho"><input className="input" type="number" value={width} onChange={e => setWidth(Number(e.target.value))} /></Field>
             <Field label="Alto"><input className="input" type="number" value={height} onChange={e => setHeight(Number(e.target.value))} /></Field>
           </div>
-          <Button variant="primary" onClick={() => saveElement()} disabled={saving}><Check size={15} /> {saving ? 'Guardando…' : 'Guardar cambios'}</Button>
-          <Button variant="danger" size="sm" onClick={removeElement}><Trash2 size={14} /> Quitar del mapa</Button>
+          {!readOnly && <Button variant="primary" onClick={() => saveElement()} disabled={saving}><Check size={15} /> {saving ? 'Guardando…' : 'Guardar cambios'}</Button>}
+          {!readOnly && <Button variant="danger" size="sm" onClick={removeElement}><Trash2 size={14} /> Quitar del mapa</Button>}
         </div>
       ) : (
         <>
           <div className="inspector-tabs">
             <button className={tab === 'general' ? 'active' : ''} onClick={() => setTab('general')}>General</button>
             <button className={tab === 'services' ? 'active' : ''} onClick={() => setTab('services')}>Sondas {device?.services.length ? <span>{device.services.length}</span> : null}</button>
-            <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>Accesos</button>
+            {!readOnly && <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>Accesos</button>}
             {device?.snmp_profile_id && <button className={tab === 'snmp' ? 'active' : ''} onClick={() => setTab('snmp')}>SNMP</button>}
             <button className={tab === 'label' ? 'active' : ''} onClick={() => setTab('label')}>Apariencia</button>
           </div>
@@ -520,7 +562,7 @@ function ElementInspector({
                 </div>
               )}
 
-              <div className="quick-actions">
+              {!readOnly && <div className="quick-actions">
                 <button onClick={ackDevice} className={element.device?.is_acknowledged ? 'active' : ''}><Check size={14} /> {element.device?.is_acknowledged ? 'Ack activo' : 'Reconocer'}</button>
                 <button onClick={() => apiSend(`/devices/${element.device_id}/poll-now`, 'POST').then(onRefresh)}><RefreshCcw size={14} /> Sondear</button>
                 <button onClick={async () => { const r = await apiSend<any>('/tools/ping', 'POST', { host: element.device?.primary_ip, count: 4 }); alert(`${r.host}\n${r.received}/${r.sent} respuestas · ${r.avg_ms?.toFixed?.(1) ?? r.avg_ms} ms`) }}><Activity size={14} /> Ping</button>
@@ -528,21 +570,23 @@ function ElementInspector({
                 <button onClick={() => setSnmpOpen(true)} disabled={!device?.snmp_profile_id} title={device?.snmp_profile_id ? 'Inventario SNMP en vivo' : 'Sin perfil SNMP'}><Database size={14} /> Analizar SNMP</button>
                 <button onClick={() => setWalkOpen(true)} disabled={!device?.snmp_profile_id} title={device?.snmp_profile_id ? 'Explorar OIDs' : 'Sin perfil SNMP'}><Radar size={14} /> SNMP Walk</button>
                 <button onClick={setMaintenance}><Clock3 size={14} /> Mantenimiento</button>
-              </div>
+              </div>}
 
-              <div className="section-label">Accesos rápidos</div>
-              <DeviceAccessButtons
-                deviceId={element.device_id}
-                host={device?.primary_ip || element.device?.primary_ip}
-              />
+              {!readOnly && <>
+                <div className="section-label">Accesos rápidos</div>
+                <DeviceAccessButtons
+                  deviceId={element.device_id}
+                  host={device?.primary_ip || element.device?.primary_ip}
+                />
+              </>}
 
               <div className="section-label">Identidad</div>
               <KeyValue k="Dirección IP" v={element.device?.primary_ip || '—'} mono />
               {device?.secondary_ips?.length ? <KeyValue k="IPs secundarias" v={device.secondary_ips.join(', ')} mono /> : null}
               <KeyValue k="Tipo" v={device ? deviceTypeLabel(device.device_type) : '—'} />
-              {device && <Button variant="secondary" size="sm" onClick={applyTypeStyle} disabled={saving}>Aplicar icono, forma y color del tipo</Button>}
+              {!readOnly && device && <Button variant="secondary" size="sm" onClick={applyTypeStyle} disabled={saving}>Aplicar icono, forma y color del tipo</Button>}
               <KeyValue k="MAC" v={device?.mac_address || '—'} mono />
-              {device && <Button variant="secondary" size="sm" onClick={openDeviceEdit}><Pencil size={13} /> Modificar dispositivo</Button>}
+              {!readOnly && device && <Button variant="secondary" size="sm" onClick={openDeviceEdit}><Pencil size={13} /> Modificar dispositivo</Button>}
               <KeyValue k="Última vez visto" v={device ? timeAgo(device.last_seen_up_at) : '—'} />
               <KeyValue k="Etiquetas" v={device?.tags?.length ? device.tags.map(t => <span key={t} className="mini-tag">{t}</span>) : '—'} />
               {device?.maintenance_until && <KeyValue k="Mantenimiento" v={new Date(device.maintenance_until).toLocaleString('es-ES')} />}
@@ -558,13 +602,13 @@ function ElementInspector({
               ))}
               {!device?.services.length && <div className="muted small">Sin sondas asignadas.</div>}
 
-              <div className="inspector-danger">
+              {!readOnly && <div className="inspector-danger">
                 <Button variant="danger" size="sm" onClick={removeElement}><Trash2 size={14} /> Quitar del mapa</Button>
-              </div>
+              </div>}
             </div>
           )}
 
-          {tab === 'access' && (
+          {!readOnly && tab === 'access' && (
             <div className="inspector-body">
               <DeviceAccessPanel
                 deviceId={element.device_id}
@@ -576,22 +620,16 @@ function ElementInspector({
 
           {tab === 'services' && (
             <div className="inspector-body">
-              <div className="service-list">
-                {device?.services.map((s: DeviceService) => (
-                  <button key={s.id} className={`service-row ${selectedService === s.id ? 'active' : ''}`} onClick={() => setSelectedService(s.id)}>
-                    <StatusDot status={s.status} />
-                    <div className="service-row-main">
-                      <b>{s.name || s.probe_name}</b>
-                      <span>{s.last_output_message || 'Sin respuesta'}</span>
-                    </div>
-                    <div className="service-row-value">
-                      {s.last_value ? `${s.last_value.toFixed(1)}` : '—'}<small>{s.unit}</small>
-                    </div>
-                    <ChevronRight size={13} className="muted" />
-                  </button>
-                ))}
-                {!device?.services.length && <EmptyState title="Sin sondas" message="Añade la primera sonda para empezar a monitorizar este equipo." icon={<Activity size={22} />} />}
-              </div>
+              <DeviceServiceManager
+                deviceId={element.device_id}
+                canEdit={!readOnly}
+                selectedId={selectedService}
+                onSelect={s => setSelectedService(s.id)}
+                onChanged={async () => {
+                  const d = await apiGet<Device>(`/devices/${element.device_id}`)
+                  setDevice(d)
+                }}
+              />
 
               {activeService && (
                 <>
@@ -599,16 +637,6 @@ function ElementInspector({
                   <MetricChart data={metrics} kind="latency" />
                 </>
               )}
-
-              <div className="add-service-row">
-                <select className="input" value={newProbe} onChange={e => setNewProbe(e.target.value)}>
-                  <option value="">Añadir sonda…</option>
-                  {probes.filter(p => !device?.services.some(s => s.probe_id === p.id)).map(p => (
-                    <option key={p.id} value={p.id}>{p.name} · {p.probe_type}</option>
-                  ))}
-                </select>
-                <Button variant="secondary" onClick={addService} disabled={!newProbe}><Plus size={14} /></Button>
-              </div>
             </div>
           )}
 
@@ -637,7 +665,7 @@ function ElementInspector({
                   <span>{previewLines.slice(1).join(' · ')}</span>
                 </div>
               </div>
-              <Button variant="primary" onClick={() => saveElement()} disabled={saving}><Check size={15} /> {saving ? 'Guardando…' : 'Aplicar cambios'}</Button>
+              {!readOnly && <Button variant="primary" onClick={() => saveElement()} disabled={saving}><Check size={15} /> {saving ? 'Guardando…' : 'Aplicar cambios'}</Button>}
             </div>
           )}
           {tab === 'snmp' && (
@@ -734,6 +762,7 @@ function EdgeInspector({
   onRefresh,
   onClose,
   refreshKey,
+  readOnly,
 }: {
   mapId: string
   link: CanvasLink
@@ -741,6 +770,7 @@ function EdgeInspector({
   onRefresh: () => void
   onClose: () => void
   refreshKey: number
+  readOnly?: boolean
 }) {
   const [metrics, setMetrics] = useState<any[]>([])
   const [editing, setEditing] = useState(false)
@@ -753,32 +783,54 @@ function EdgeInspector({
   const [masterDevice, setMasterDevice] = useState(link.master_device_id || '')
   const [ifIndex, setIfIndex] = useState(link.snmp_if_index || 0)
   const [ifName, setIfName] = useState(link.snmp_if_name || '')
-  const [devices, setDevices] = useState<Device[]>([])
-  const [interfaces, setInterfaces] = useState<any[]>([])
+  const [interfaces, setInterfaces] = useState<DeviceInterface[]>([])
   const [loadingIfaces, setLoadingIfaces] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  const source = elements.find(e => e.id === link.source_element_id)
+  const target = elements.find(e => e.id === link.target_element_id)
+  const endpointDevices = useMemo(() => {
+    const seen = new Set<string>()
+    const out: { id: string; name: string; ip: string }[] = []
+    for (const element of [source, target]) {
+      if (!element?.device_id || seen.has(element.device_id)) continue
+      seen.add(element.device_id)
+      out.push({
+        id: element.device_id,
+        name: element.device?.name || element.device_id,
+        ip: element.device?.primary_ip || '',
+      })
+    }
+    return out
+  }, [source, target])
 
   useEffect(() => {
     apiGet<any[]>(`/metrics/link/${link.id}?range=24h`).then(setMetrics).catch(() => setMetrics([]))
   }, [link.id, refreshKey])
-  useEffect(() => {
-    if (editing) apiGet<Device[]>('/devices').then(setDevices).catch(() => {})
-  }, [editing])
 
   useEffect(() => {
-    if (mastering !== 'snmp' || !masterDevice) {
+    if (endpointDevices.some(d => d.id === masterDevice)) return
+    setMasterDevice(mastering === 'snmp' ? (endpointDevices[0]?.id || '') : '')
+  }, [endpointDevices, masterDevice, mastering])
+
+  useEffect(() => {
+    const activeMastering = editing ? mastering : link.mastering_type
+    const activeMaster = editing ? masterDevice : link.master_device_id
+    if (activeMastering !== 'snmp' || !activeMaster) {
       setInterfaces([])
       return
     }
+    let active = true
     setLoadingIfaces(true)
-    apiGet<any[]>(`/devices/${masterDevice}/interfaces`)
-      .then(setInterfaces)
-      .catch(() => setInterfaces([]))
-      .finally(() => setLoadingIfaces(false))
-  }, [mastering, masterDevice])
+    apiGet<DeviceInterface[]>(`/devices/${activeMaster}/interfaces`)
+      .then(list => { if (active) setInterfaces(list) })
+      .catch(() => { if (active) setInterfaces([]) })
+      .finally(() => { if (active) setLoadingIfaces(false) })
+    return () => { active = false }
+  }, [editing, mastering, masterDevice, link.mastering_type, link.master_device_id])
 
-  const source = elements.find(e => e.id === link.source_element_id)
-  const target = elements.find(e => e.id === link.target_element_id)
+  const selectedInterface = interfaces.find(i => i.if_index === link.snmp_if_index)
+  const selectedMaster = endpointDevices.find(d => d.id === (editing ? masterDevice : link.master_device_id))
 
   const save = async () => {
     setSaving(true)
@@ -824,12 +876,15 @@ function EdgeInspector({
         <div className="section-label">Detalles</div>
         <KeyValue k="Capacidad" v={formatBps(link.max_speed_bps)} />
         <KeyValue k="Mastering" v={link.mastering_type === 'snmp' ? 'SNMP' : 'Simple'} />
+        {link.mastering_type === 'snmp' && selectedMaster && <KeyValue k="Dispositivo maestro" v={selectedMaster.name} />}
         <KeyValue k="Interfaz" v={link.snmp_if_name || (link.snmp_if_index ? `ifIndex ${link.snmp_if_index}` : '—')} mono />
+        {link.mastering_type === 'snmp' && selectedInterface?.alias && <KeyValue k="Comentario" v={selectedInterface.alias} />}
+        {link.mastering_type === 'snmp' && selectedInterface?.descr && selectedInterface.descr !== selectedInterface.alias && <KeyValue k="Descripción" v={selectedInterface.descr} />}
         <KeyValue k="Umbral aviso" v={`${link.warning_utilization_pct}%`} />
         <KeyValue k="Umbral crítico" v={`${link.critical_utilization_pct}%`} />
         <KeyValue k="Color" v={link.color_by_traffic === false ? 'Por estado' : 'Por tráfico'} />
 
-        {editing ? (
+        {readOnly ? null : editing ? (
           <div className="edit-box">
             <div className="inline-fields">
               <Field label="Tipo"><select className="input" value={linkType} onChange={e => setLinkType(e.target.value)}><option value="ethernet">Ethernet</option><option value="fiber">Fibra</option><option value="wireless">Inalámbrico</option><option value="vpn">VPN</option><option value="lag">LAG</option></select></Field>
@@ -843,10 +898,19 @@ function EdgeInspector({
             <label className="check-label"><input type="checkbox" checked={colorByTraffic} onChange={e => setColorByTraffic(e.target.checked)} /> Colorear por tráfico (usa Aviso % y Crítico %)</label>
             {mastering === 'snmp' && (
               <>
-                <Field label="Dispositivo maestro">
-                  <select className="input" value={masterDevice} onChange={e => setMasterDevice(e.target.value)}>
-                    <option value="">— Selecciona</option>
-                    {devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                <Field label="Dispositivo maestro" hint="Solo puede ser uno de los dispositivos conectados por el enlace en el mapa.">
+                  <select
+                    className="input"
+                    value={masterDevice}
+                    disabled={!endpointDevices.length}
+                    onChange={e => {
+                      setMasterDevice(e.target.value)
+                      setIfIndex(0)
+                      setIfName('')
+                    }}
+                  >
+                    <option value="">{endpointDevices.length ? '— Selecciona' : 'Sin dispositivos en los extremos'}</option>
+                    {endpointDevices.map(d => <option key={d.id} value={d.id}>{d.name}{d.ip ? ` · ${d.ip}` : ''}</option>)}
                   </select>
                 </Field>
                 {interfaces.length > 0 ? (
@@ -862,11 +926,14 @@ function EdgeInspector({
                       }}
                     >
                       <option value="">— Selecciona interfaz</option>
-                      {interfaces.map(i => (
-                        <option key={i.if_index} value={i.if_index}>
-                          {i.name} · ifIndex {i.if_index} · {i.oper_status === 1 ? 'up' : 'down'} · {i.speed_mbps ? `${i.speed_mbps} Mbps` : 'sin velocidad'}
-                        </option>
-                      ))}
+                      {interfaces.map(i => {
+                        const details = Array.from(new Set([i.alias, i.descr].map(v => (v || '').trim()).filter(Boolean))).join(' · ')
+                        return (
+                          <option key={i.if_index} value={i.if_index}>
+                            {i.name}{details ? ` · ${details}` : ''} · ifIndex {i.if_index} · {i.oper_status === 1 ? 'up' : 'down'} · {i.speed_mbps ? `${i.speed_mbps} Mbps` : 'sin velocidad'}
+                          </option>
+                        )
+                      })}
                     </select>
                   </Field>
                 ) : (
@@ -879,7 +946,7 @@ function EdgeInspector({
             )}
             <div className="inline-actions">
               <Button variant="ghost" onClick={() => setEditing(false)}>Cancelar</Button>
-              <Button variant="primary" onClick={save} disabled={saving}>{saving ? 'Guardando…' : 'Guardar enlace'}</Button>
+              <Button variant="primary" onClick={save} disabled={saving || (mastering === 'snmp' && !masterDevice)}>{saving ? 'Guardando…' : 'Guardar enlace'}</Button>
             </div>
           </div>
         ) : (
@@ -902,6 +969,7 @@ export default function Inspector({
   onRefresh,
   onNavigate,
   refreshKey,
+  readOnly,
 }: {
   data: CanvasData | null
   mapId: string
@@ -911,6 +979,7 @@ export default function Inspector({
   onRefresh: () => void
   onNavigate: (id: string) => void
   refreshKey: number
+  readOnly?: boolean
 }) {
   const element = useMemo(() => data?.elements.find(e => e.id === selectedNodeId) || null, [data, selectedNodeId])
   const link = useMemo(() => data?.links.find(e => e.id === selectedEdgeId) || null, [data, selectedEdgeId])
@@ -918,12 +987,12 @@ export default function Inspector({
   if (!data) return null
   if (element) {
     if (element.element_type === 'zone' || element.element_type === 'text_label' || element.element_type === 'network') {
-      return <aside className="inspector"><MiscElementInspector key={element.id} mapId={mapId} element={element} onRefresh={onRefresh} onClose={onClose} /></aside>
+      return <aside className="inspector"><MiscElementInspector key={element.id} mapId={mapId} element={element} onRefresh={onRefresh} onClose={onClose} readOnly={readOnly} /></aside>
     }
-    return <aside className="inspector"><ElementInspector key={element.id} mapId={mapId} element={element} onRefresh={onRefresh} onClose={onClose} onNavigate={onNavigate} refreshKey={refreshKey} /></aside>
+    return <aside className="inspector"><ElementInspector key={element.id} mapId={mapId} element={element} onRefresh={onRefresh} onClose={onClose} onNavigate={onNavigate} refreshKey={refreshKey} readOnly={readOnly} /></aside>
   }
   if (link) {
-    return <aside className="inspector"><EdgeInspector key={link.id} mapId={mapId} link={link} elements={data.elements} onRefresh={onRefresh} onClose={onClose} refreshKey={refreshKey} /></aside>
+    return <aside className="inspector"><EdgeInspector key={link.id} mapId={mapId} link={link} elements={data.elements} onRefresh={onRefresh} onClose={onClose} refreshKey={refreshKey} readOnly={readOnly} /></aside>
   }
 
   return (

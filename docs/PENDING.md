@@ -1,0 +1,184 @@
+# NetMonitor · Trabajo pendiente
+
+Documento de seguimiento de mejoras, correcciones y funcionalidades pendientes.
+Leyenda: `[ ]` pendiente · `[x]` hecho.
+
+Última revisión: 2026-12-22
+
+---
+
+## 1. Bugs funcionales importantes (P0)
+
+- [x] **1.1 Canales de notificación bloqueados por la base de datos**
+  - Ampliar el `CHECK` de `notification_channels.channel_type` para permitir `pagerduty`, `opsgenie`, `sms`, `agent_action` (y `runbook` si se mantiene en backend).
+  - Validar el tipo en la API para devolver 400 en lugar de un error SQL 500.
+  - Archivos: `backend/internal/db/migrations/001_init.sql`, `backend/internal/api/handlers_meta.go`, `backend/internal/api/handlers_channels.go`.
+
+- [x] **1.2 Syslog nunca envía alertas y formatos de webhook incorrectos**
+  - Añadir el caso `syslog` en `sendChannels` (`backend/internal/poller/notify.go`).
+  - Corregir payloads por proveedor: Slack, Discord (`content`), Teams (MessageCard), ntfy (texto plano), webhook genérico.
+  - Comprobar códigos HTTP de respuesta y registrar errores de entrega.
+  - Aplicar los mismos formatos en el test de canales (`handlers_channels.go`).
+  - Añadir tests unitarios de los formatos con `httptest`.
+
+- [x] **1.3 Los comandos de Telegram `/status` y `/ack` no funcionan**
+  - Incluir `"message"` junto a `"callback_query"` en `allowed_updates` al registrar el webhook (`backend/internal/api/telegram.go`).
+
+- [x] **1.4 La rotación de clave no re-cifra `device_credentials`**
+  - Incluir `device_credentials.password` en `EncryptExistingSecrets`, `ValidateSecrets` y `RotateSecrets` (`backend/internal/db/secrets.go`, `backend/internal/db/keyrotate.go`).
+  - Actualizar documentación de rotación.
+
+- [x] **1.5 SNMPv3: nivel de seguridad ignorado y edición de perfil incompleta**
+  - Respetar `v3_security_level` en descubrimiento, SNMP Walk, inventario SNMP, interfaces, enlaces, descubrimiento L2 y descubrimiento vía agente.
+  - Soportar `v3_context_name` de extremo a extremo (BD → API → poller/agente/clientes SNMP).
+  - Devolver `v3_auth_protocol`, `v3_priv_protocol`, `v3_security_level` y flags `has_auth_pass`/`has_priv_pass` en `GET /snmp-profiles`.
+  - Preservar protocolos y nivel de seguridad al editar un perfil en la UI; exponer selector de nivel de seguridad y contexto.
+
+- [x] **1.6 Reglas de alerta: filtros y transiciones incompletos**
+  - Exponer en API `filter_device_ids`, `filter_tags` y `filter_map_ids` en listar/crear/actualizar.
+  - No borrar filtros cuando se omiten en un `PUT` (semántica de preservación) y corregir `toggleRule` en la UI.
+  - Añadir filtros de dispositivo/mapa/etiqueta y transiciones `acknowledged` y `snmp_trap` en el formulario de reglas.
+  - Conservar `priority` al editar una regla.
+
+- [x] **1.7 Editar un cliente SLA borra sus `device_ids`**
+  - Incluir `device_ids` en el formulario y payload de clientes SLA (`frontend/src/pages/ReportsPage.tsx`).
+  - Añadir selector de dispositivos incluidos en el modal.
+  - Evitar que un `PUT` que omita `device_ids` los borre (backend).
+
+- [x] **1.8 Permisos de tipos de sonda en UI desactualizados**
+  - Añadir `udp`, `ssh`, `smtp` y `ftp` al modal de permisos de tipos de sonda (`frontend/src/pages/SettingsPage.tsx`).
+
+---
+
+## 2. Seguridad y control de acceso (P1)
+
+- [x] **2.1 Endpoints sin comprobación de permisos restringidos**
+  - `POST /mibs/label`: validar `canAccessMap`/`canAccessDevice`.
+  - `POST /discovery/links`: validar `canAccessMap` sobre `map_id`.
+  - `POST /maps/import`: validar mapa padre, dispositivos y submapas referenciados; no saltarse `accessGuard` sin comprobar.
+  - Revisar recursos derivados (paneles compartidos, informes, listas, herramientas).
+
+- [x] **2.2 UI muestra acciones que el backend rechaza**
+  - Ocultar o deshabilitar botones de escritura para `viewer` y acciones `adminOnly` para no administradores en `SettingsPage`, `ProbesPage`, `DevicesPage`, etc.
+
+- [x] **2.3 Validación silenciosa de contraseñas**
+  - `updateUser` debe rechazar con 400 contraseñas de menos de 8 caracteres en lugar de ignorarlas.
+
+- [x] **2.4 Endurecimiento adicional**
+  - Rate-limit/bloqueo por intentos fallidos de login a nivel de aplicación.
+  - Revisar SSRF de herramientas (`/tools/http`, etc.), bloqueo de metadata cloud y rate-limit por rol.
+  - Revisar CORS abierto (`*`) y API keys sin ámbito de permisos.
+  - Contenedor como usuario no root; CSP/HSTS en nginx; revisar cabeceras de seguridad.
+
+---
+
+## 3. Poller, alertas y fiabilidad (P1)
+
+- [x] **3.1 `NotifyAck` usa el contexto de la petición HTTP**
+  - Las reglas con retardo/repeticiones se cancelan al terminar la respuesta; usar contexto del poller o `context.Background()` con timeout.
+
+- [x] **3.2 Dispositivos en varios mapas**
+  - `alertTarget`/`notifyExternal` eligen un mapa arbitrario con `LIMIT 1`; revisar filtros por mapa, agrupación y enlace “Abrir mapa”.
+
+- [x] **3.3 Semántica de correlación `Parents`**
+  - La UI dice “si todos los padres caen”, pero el código marca inalcanzable si cualquier ancestro está `down`. Decidir y alinear código/texto.
+
+- [x] **3.4 Descubrimiento manual no soporta `/31` ni `/32`**
+  - `enumerateIPv4` en `api/discovery.go` genera 0 direcciones para esos prefijos; alinear con el descubrimiento programado.
+
+- [x] **3.5 Paridad del agente remoto**
+  - `probeTCP` del agente: soportar `send` y `expect_regex`.
+  - `probeSNMP` del agente: devolver `Columns` de los walks.
+  - Descubrimiento vía agente: fallback TCP/SNMP para hosts que bloquean ICMP y respetar `name_preference`.
+
+- [x] **3.6 Expresiones DSL en sondas no SNMP**
+  - `warning_expression`, `error_expression` y `value_expression` se ignoran en ICMP/TCP/HTTP/UDP/SSH/etc.; implementarlas o documentar que solo aplican a SNMP/Function.
+
+- [x] **3.7 Jobs RouterOS huérfanos**
+  - Recuperar/marcar como fallidos los trabajos en `running` tras un reinicio del core.
+
+- [x] **3.8 Ack masivo y expiración de ACK**
+  - `bulkDevices` acknowledge/unacknowledge no llama a `NotifyAck`, no recalcula resúmenes de mapa ni emite WebSocket; `ackExpiryLoop` tampoco actualiza resúmenes/WS.
+
+- [x] **3.9 Receiver de traps**
+  - Recargar la comunidad de traps sin reiniciar el core.
+  - Valorar soporte SNMPv3 en traps.
+
+- [x] **3.10 Syslog**
+  - Asociar también por IPs secundarias.
+  - Valorar feed propio, reglas y notificaciones para Syslog.
+
+---
+
+## 4. Funcionalidades incompletas o pendientes de producto (P2)
+
+- [x] **4.1 Funciones DSL**: endpoints y UI para editar y eliminar funciones.
+- [x] **4.2 Perfiles SNMP**: marcar/desmarcar `is_default` desde API/UI.
+- [x] **4.3 Plantillas RouterOS integradas**: seedear catálogo inicial (`is_builtin` nunca es true actualmente).
+- [x] **4.4 Usuarios**: UI para editar nombre visible, rol, contraseña y restricciones.
+- [x] **4.5 Canales**: editar `title_template`/`body_template`; usar `defaultChannelConfig` al abrir el modal.
+- [x] **4.6 Notificaciones**: historial/estado de entregas, reintentos y pruebas por proveedor.
+- [x] **4.7 Informes**: alinear el hint de ruta local con la restricción real de `REPORT_DIR`; revisar endpoint legacy `/reports/sla`.
+- [x] **4.8 OpenAPI**: documentar todos los endpoints y esquemas de request/response.
+- [x] **4.9 Tiempo real**: refrescar Devices/Outages/Panels ante `DEVICE_STATE_PATCH`, `MAP_SUMMARY_PATCH`, `LINK_METRICS_PATCH`, etc.
+- [x] **4.10 Restos de desarrollo en UI**: eliminar etiquetas “Fase 3 · …” en títulos de página.
+- [x] **4.11 Retención de datos**: limpieza/retención para `events`, `snmp_traps` y `audit_logs`; índice por `device_id` en `service_metrics`.
+- [x] **4.12 Limpieza de archivos**: borrar fondos de mapa/sonidos huérfanos al eliminar o reemplazar.
+- [x] **4.13 `filter_probe_ids`**: existe en `alert_rules` pero no se usa; decidir si se implementa en el filtrado de alertas o se elimina del esquema.
+
+---
+
+## 5. Infraestructura, configuración y CI (P1/P2)
+
+- [x] **5.1 Variables de `.env.example` que no llegan al contenedor**
+  - Pasar en compose: `ADMIN_USERNAME`, `ENCRYPTION_KEY_FILE`, `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_SECRET_PATH`, `ENCRYPTION_KEY_CMD`, `ENCRYPTION_KEY_ROTATION_DAYS`, `ALLOW_INSECURE_DEFAULTS`, `REPORT_DIR`, `ENABLE_TRAP_RECEIVER`, `ENABLE_SYSLOG_RECEIVER`, `TRAP_ADDR`, `SYSLOG_ADDR`.
+  - Revisar exigencia de `${ENCRYPTION_KEY:?}` cuando se usa Vault/fichero.
+  - Pasar `TZ` y `PUBLIC_URL` también en compose básico o documentar claramente.
+  - `CUSTOM_ICONS_PATH` no lo lee el código (el compose monta `./custom-icons` fijo); alinear.
+
+- [x] **5.2 Seed de demo y arranque limpio**
+  - Cambiar IPs públicas del seed por rangos de documentación (`192.0.2.0/24`) o dejar `SEED_DEMO=false` por defecto.
+  - Con `SEED_DEMO=false` no se crean funciones integradas ni canal/regla de alerta por defecto; decidir si deben ir en migración base.
+
+- [x] **5.3 Docker / CI / tests**
+  - Workflow de CI con `go vet`, `go test`, `npm run build` (y lint frontend si se añade).
+  - Tests de handlers HTTP con PostgreSQL/Redis, poller, receivers, ws, agents, correlation, migraciones y secretos.
+  - Tests de frontend y script de lint.
+  - Verificar que la imagen runtime tenga `ip` (busybox/iproute2) para `PRIVATE_ROUTE_*`.
+  - Fijar tags de imágenes (`timescale/timescaledb:latest-pg16`, `redis:7-alpine`, `caddy:2.8-alpine`).
+
+- [x] **5.4 Documentación**
+  - Actualizar fecha/versión en README y documentar limitaciones conocidas (issues/CHANGELOG).
+
+## 6. Revisión adicional de bugs (2026-12-22)
+
+- [x] **6.1 Permisos en incidencias, eventos y traps**: filtrar en SQL antes del `LIMIT`, usar cualquier mapa permitido del dispositivo y no mostrar mapas no autorizados; el detalle de trap muestra el mismo mapa permitido.
+- [x] **6.2 Opsgenie y SMS**: comprobar respuestas HTTP no 2xx al crear/cerrar alertas y al enviar SMS; configurar SMS incompleto se registra como entrega omitida sin reintentos; reutilizar los helpers en la prueba de canales.
+- [x] **6.3 Perfiles SNMP ausentes**: `loadSNMPProfile` y `profileByID` ya no caen a `public` si el dispositivo no tiene perfil y fallan si un secreto no se puede descifrar.
+- [x] **6.4 Permisos de sondas y enlaces**: `GET /devices/{id}` y el catálogo/comparativa de métricas respetan `allowed_probe_types`; las métricas de enlaces validan mapa y dispositivos; `createDevice` no crea sondas no permitidas.
+- [x] **6.5 Fugas y validaciones**: redactar URLs de canales para no administradores; limpiar `channel_ids` en reglas de resumen/traps al borrar un canal; validar mapa padre y evitar ciclos de mapas; usar `UNION` en CTEs de árbol; corregir dimensiones por defecto de elementos `network`; no desactivar Ping si falla la sonda de reemplazo.
+- [x] **6.6 Tests**: tests unitarios de estado HTTP de proveedores y redacción de configuración; test de integración (con `TEST_DATABASE_URL`/`TEST_REDIS_URL`) para listados restringidos, detalle de trap y SNMP sin perfil.
+
+## 7. Mejoras solicitadas (2026-12-22)
+
+- [x] **7.1 Enlaces: maestro limitado a los extremos**: el selector de dispositivo maestro solo muestra los dispositivos conectados por el enlace; backend valida que el maestro sea uno de los dos extremos y exige maestro en enlaces SNMP (API/UI).
+- [x] **7.2 Web móvil**: navegación lateral convertida en menú deslizante con botón hamburguesa y fondo, topbar compacta, lienzo táctil con handles ampliados, controles más grandes, inspector a pantalla completa, modales y tablas adaptadas.
+- [x] **7.3 Textos libres del mapa**: color de texto y fondo (o transparente), tamaño, alineación, negrita, cursiva y subrayado; se pueden configurar al crear y al editar, con vista previa.
+- [x] **7.4 Interfaz SNMP en enlaces**: `GET /devices/{id}/interfaces` devuelve `alias`/`descr` (`ifAlias`/`ifDescr`), el selector y el detalle del enlace muestran comentario y descripción de la interfaz.
+- [x] **7.5 Tipos de dispositivo por defecto eliminables**: se eliminó la restricción `is_builtin` en backend y el botón de borrado se muestra también para tipos built-in (sigue bloqueado si el tipo está en uso).
+- [x] **7.6 Gestión de sondas en dispositivos existentes**: nuevo endpoint `PATCH /devices/{id}/services/{serviceID}`, panel reutilizable para añadir/editar/quitar sondas desde el detalle del dispositivo y desde el inspector del mapa (intervalo, timeout, reintentos, criticidad, impacto y estado).
+- [x] **7.7 Tests y verificación**: test unitario de validación de dispositivo maestro en enlaces; `go vet`, `go test`, lint, Vitest y build de frontend.
+
+---
+
+## Registro
+
+- 2026-12-22: creado el documento a partir del análisis del repositorio.
+- 2026-12-22: implementado el apartado 1 (P0) completo: migración 005 de canales, envío Syslog y formatos por proveedor con tests, Telegram `message`, rotación de `device_credentials`, SNMPv3 (nivel/contexto/protocolos) en todos los clientes y UI, filtros/transiciones de reglas de alerta, `device_ids` en SLA y tipos de sonda en permisos.
+- 2026-12-22: implementado el apartado 2 (P1): controles de acceso en `/mibs/label`, `/discovery/links`, `/maps/import` y escritura de tipos de dispositivo solo admin; ocultación de acciones sin permiso en UI (Settings, Probes, Devices, Networks, Reports, Panels, Outages, Inspector, etc.); validación de contraseñas en `updateUser`; rate-limit de login y de herramientas por rol, bloqueo SSRF de metadata/link-local, CORS por allowlist (`CORS_ALLOWED_ORIGINS`), ámbito opcional de API keys por usuario (migración 006), core no root, cabeceras CSP/HSTS/Permissions-Policy en nginx y tests de rate-limit/bloqueo.
+- 2026-12-22: implementado el apartado 3 (P1): `NotifyAck` desacoplado del contexto HTTP; selección determinista de mapa en alertas multi-mapa con filtros por intersección, agrupación coherente y enlace `Abrir mapa` por mapa; correlación `Parents` alineada con “si todos los padres caen”; descubrimiento manual con `/31` y `/32`; paridad del agente (TCP send/expect, columnas SNMP, fallback TCP/SNMP y `name_preference`); expresiones DSL para todas las sondas; recuperación de jobs RouterOS huérfanos al arrancar; ack masivo/expiración con `NotifyAck` y actualización de resúmenes/WebSocket; comunidad de traps recargable en caliente; Syslog asociado también por IPs secundarias. Valorado SNMPv3 en traps y feed/reglas propias de Syslog y documentado como limitación.
+- 2026-12-22: implementado el apartado 4 (P2): edición/borrado de funciones DSL; `is_default` en perfiles SNMP (API/UI); 4 plantillas RouterOS integradas (migración 007); edición de usuarios con nombre, rol, contraseña y restricciones; plantillas de título/cuerpo en canales y `defaultChannelConfig` al abrir el modal; historial `notification_deliveries` con reintentos y pruebas SMS/runbook; `/reports/sla` delegado al servicio común y marcado obsoleto + validación de `REPORT_DIR`; OpenAPI completo con todos los endpoints y esquemas; refresco en tiempo real de Devices/Outages/Panels; etiquetas “Fase 3” eliminadas; retención configurable de events/traps/audit + índice `service_metrics(device_id,time)`; limpieza de fondos/sonidos huérfanos; eliminada la columna muerta `filter_probe_ids`.
+- 2026-12-22: implementado el apartado 5: variables de configuración pasadas en compose (incluidas fuentes de clave Vault/fichero/CMD, retención, receptores, REPORT_DIR, TZ/PUBLIC_URL y CUSTOM_ICONS_PATH en el overlay avanzado); `ENCRYPTION_KEY` deja de ser obligatoria en la interpolación de Compose; seed demo movido a IPs de documentación `192.0.2.0/24` y funciones/canal/regla NOC movidos a migración base `008`; CI con PostgreSQL/TimescaleDB y Redis para tests de integración de handlers/migraciones/secretos, más tests unitarios de ws/agents/receivers/correlation/poller; lint y tests Vitest de frontend; `iproute2` verificado en la imagen runtime; tags de imágenes fijados; README/CHANGELOG actualizados.
+- 2026-12-22: revisión adicional de bugs: filtrado por permisos en SQL antes del límite en outages/events/traps; comprobación de estado HTTP en Opsgenie/SMS y validación de SMS incompleto; error explícito si falta perfil SNMP o no se descifra; permisos de sondas en detalle/catálogo/métricas y de enlaces; redacción de URLs de canales; limpieza de canales en más reglas; validación de mapa padre y prevención de ciclos; CTEs con `UNION`; ajustes de elementos `network` y `ensureDeviceProbe`; tests unitarios y de integración añadidos.
+- 2026-12-22: implementado el apartado 7: maestro de enlace limitado a los extremos con validación backend; soporte web móvil (menú lateral deslizante, topbar compacta, controles táctiles y estilos adaptados); estilos de texto libre (color/fondo, tamaño, alineación, negrita, cursiva, subrayado); `ifAlias`/`ifDescr` en interfaces SNMP y en el inspector de enlaces; tipos de dispositivo built-in eliminables; `PATCH` de sondas de dispositivo y gestor de sondas reutilizable en inventario y mapa.
+
