@@ -296,16 +296,22 @@ function ElementInspector({
     setHeight(Math.round(element.height))
   }, [element.id, element.shape, element.label_template, element.width, element.height])
 
+  const applyDevice = (next: Device | null) => {
+    setDevice(next)
+    setSelectedService(prev => {
+      if (!next) return ''
+      if (prev && next.services.some(service => service.id === prev)) return prev
+      const ping = next.services.find(service => service.probe_type === 'icmp') || next.services[0]
+      return ping?.id || ''
+    })
+  }
+
   useEffect(() => {
     if (!element.device_id) {
-      setDevice(null)
+      applyDevice(null)
       return
     }
-    apiGet<Device>(`/devices/${element.device_id}`).then(d => {
-      setDevice(d)
-      const ping = d.services.find(s => s.probe_type === 'icmp') || d.services[0]
-      if (ping) setSelectedService(ping.id)
-    }).catch(() => setDevice(null))
+    apiGet<Device>(`/devices/${element.device_id}`).then(applyDevice).catch(() => applyDevice(null))
   }, [element.device_id, element.status, refreshKey])
 
   useEffect(() => {
@@ -627,7 +633,7 @@ function ElementInspector({
                 onSelect={s => setSelectedService(s.id)}
                 onChanged={async () => {
                   const d = await apiGet<Device>(`/devices/${element.device_id}`)
-                  setDevice(d)
+                  applyDevice(d)
                 }}
               />
 

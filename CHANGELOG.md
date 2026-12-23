@@ -20,6 +20,7 @@
 - Listados de incidencias/eventos/traps filtrados por permisos antes del límite, estado HTTP de Opsgenie/SMS, perfiles SNMP ausentes y redacción de secretos en canales.
 - Validación de ciclos de mapas, permisos de sondas en detalle/métricas y métricas de enlaces restringidas por dispositivo.
 - ICMP en el core no root: la imagen lanza el core con `setpriv` conservando `cap_net_raw` como capability ambiental, para que los pings funcionen como usuario `netmonitor`.
+- Inspector de dispositivo: la sonda seleccionada se conserva entre refrescos en tiempo real; solo vuelve a Ping si la sonda elegida se elimina o deja de existir.
 
 ### Mejorado
 
