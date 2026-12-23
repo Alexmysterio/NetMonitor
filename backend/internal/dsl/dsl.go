@@ -114,6 +114,17 @@ func formatNumber(f float64) string {
 	return s
 }
 
+// FormatValue renders a probe or function value for display. Percentages are
+// always shown as whole numbers; other units keep Stringify's compact decimals.
+func FormatValue(v any, unit string) string {
+	if strings.TrimSpace(unit) == "%" {
+		if f, err := toFloat(v); err == nil {
+			return strconv.FormatInt(int64(math.Round(f)), 10)
+		}
+	}
+	return Stringify(v)
+}
+
 func toFloat(v any) (float64, error) {
 	switch t := v.(type) {
 	case float64:

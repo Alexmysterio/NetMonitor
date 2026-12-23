@@ -221,9 +221,11 @@ export interface DeviceService {
   is_critical: boolean
   affects_device_status?: boolean
   is_enabled: boolean
-  last_value: number
+  last_value: number | null
+  last_value_text: string
   last_output_message: string
   unit: string
+  is_text?: boolean
   last_check_at: string | null
   config_overrides?: Record<string, unknown>
 }

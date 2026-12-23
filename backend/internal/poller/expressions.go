@@ -41,7 +41,7 @@ func (p *Poller) probeDSLContext(ctx context.Context, j job, res probeResult) *d
 	if !res.OK {
 		status = "down"
 	}
-	value := ""
+	value := res.ValueText
 	if res.HasValue {
 		value = dsl.Stringify(res.Value)
 	}
@@ -81,13 +81,18 @@ func applyExpressions(j job, res *probeResult, dslCtx *dsl.Context, skipValue bo
 		return
 	}
 	if !skipValue && strings.TrimSpace(j.ValueExpr) != "" {
-		if expr, err := dsl.Parse(j.ValueExpr); err == nil {
-			if out, err := expr.Eval(dslCtx); err == nil {
-				if f, ok := toNumber(out); ok {
-					res.Value = f
-					res.HasValue = true
-					updateValueVars(dslCtx, f)
-				}
+		if f, text, numeric, textResult := evalValueExpression(j.ValueExpr, dslCtx); numeric {
+			res.Value = f
+			res.HasValue = true
+			res.ValueText = ""
+			updateValueVars(dslCtx, f)
+		} else if textResult {
+			res.Value = 0
+			res.HasValue = false
+			res.ValueText = text
+			if dslCtx.Vars != nil {
+				dslCtx.Vars["Value"] = text
+				dslCtx.Vars["Probe.Value"] = text
 			}
 		}
 	}

@@ -240,7 +240,8 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 		SELECT ds.id, ds.probe_id, p.name, p.probe_type, COALESCE(ds.custom_name,''), ds.status,
 		       ds.interval_sec, ds.timeout_ms, ds.down_retries, ds.up_retries,
 		       ds.is_critical, ds.affects_device_status, ds.is_enabled,
-		       COALESCE(ds.last_value,0), COALESCE(ds.last_output_message,''), COALESCE(p.unit,''),
+		       ds.last_value::float8, COALESCE(ds.last_value_text,''), COALESCE(ds.last_output_message,''), COALESCE(p.unit,''),
+		       (COALESCE(p.value_expression,'') ILIKE '%uptime_format%' OR COALESCE(ds.last_value_text,'') <> '') AS is_text,
 		       ds.last_check_at, COALESCE(ds.config_overrides::text,'{}')
 		FROM device_services ds JOIN probes p ON p.id=ds.probe_id
 		WHERE ds.device_id=$1 ORDER BY p.name, ds.custom_name
@@ -248,13 +249,13 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		defer srows.Close()
 		for srows.Next() {
-			var sid, probeID, pname, ptype, customName, st, unit, msg, overrides string
+			var sid, probeID, pname, ptype, customName, st, unit, msg, valueText, overrides string
 			var interval, timeout, retries, upRetries int
-			var critical, affects, enabled bool
-			var value float64
+			var critical, affects, enabled, isText bool
+			var value *float64
 			var lastCheck *time.Time
 			if srows.Scan(&sid, &probeID, &pname, &ptype, &customName, &st, &interval, &timeout, &retries,
-				&upRetries, &critical, &affects, &enabled, &value, &msg, &unit, &lastCheck, &overrides) == nil {
+				&upRetries, &critical, &affects, &enabled, &value, &valueText, &msg, &unit, &isText, &lastCheck, &overrides) == nil {
 				if !probeTypeAllowed(user, ptype) {
 					continue
 				}
@@ -266,7 +267,8 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 					"interval_sec": interval, "timeout_ms": timeout, "down_retries": retries,
 					"up_retries": upRetries, "is_critical": critical,
 					"affects_device_status": affects, "is_enabled": enabled,
-					"last_value": value, "last_output_message": msg, "unit": unit,
+					"last_value": value, "last_value_text": valueText, "last_output_message": msg, "unit": unit,
+					"is_text":       isText,
 					"last_check_at": lastCheck, "config_overrides": config,
 				})
 			}
@@ -496,8 +498,9 @@ func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
 		SELECT ds.id, ds.probe_id, p.name, p.probe_type, COALESCE(ds.custom_name,''), ds.status,
 		       ds.interval_sec, ds.timeout_ms, ds.down_retries, ds.up_retries,
 		       ds.is_critical, ds.affects_device_status, ds.is_enabled,
-		       ds.last_check_at, COALESCE(ds.last_value,0), COALESCE(ds.last_output_message,''),
-		       COALESCE(p.unit,''), COALESCE(ds.config_overrides::text,'{}')
+		       ds.last_check_at, ds.last_value::float8, COALESCE(ds.last_value_text,''), COALESCE(ds.last_output_message,''),
+		       COALESCE(p.unit,''), COALESCE(ds.config_overrides::text,'{}'),
+		       (COALESCE(p.value_expression,'') ILIKE '%uptime_format%' OR COALESCE(ds.last_value_text,'') <> '') AS is_text
 		FROM device_services ds JOIN probes p ON p.id=ds.probe_id
 		WHERE ds.device_id=$1 ORDER BY p.name, ds.custom_name
 	`, chi.URLParam(r, "id"))
@@ -508,14 +511,14 @@ func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, probeID, pname, ptype, customName, st, msg, unit, overrides string
+		var id, probeID, pname, ptype, customName, st, msg, valueText, unit, overrides string
 		var interval, timeout, downRetries, upRetries int
-		var critical, affects, enabled bool
-		var value float64
+		var critical, affects, enabled, isText bool
+		var value *float64
 		var last *time.Time
 		if rows.Scan(&id, &probeID, &pname, &ptype, &customName, &st, &interval, &timeout,
 			&downRetries, &upRetries, &critical, &affects, &enabled, &last, &value,
-			&msg, &unit, &overrides) == nil {
+			&valueText, &msg, &unit, &overrides, &isText) == nil {
 			if !probeTypeAllowed(user, ptype) {
 				continue
 			}
@@ -528,7 +531,7 @@ func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
 				"up_retries": upRetries, "is_critical": critical,
 				"affects_device_status": affects, "is_enabled": enabled,
 				"last_output_message": msg, "last_check_at": last, "last_value": value,
-				"unit": unit, "config_overrides": config,
+				"last_value_text": valueText, "unit": unit, "is_text": isText, "config_overrides": config,
 			})
 		}
 	}

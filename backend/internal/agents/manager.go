@@ -44,16 +44,17 @@ type Job struct {
 }
 
 type Result struct {
-	OK       bool                 `json:"ok"`
-	Warning  bool                 `json:"warning"`
-	HasValue bool                 `json:"has_value"`
-	Value    float64              `json:"value"`
-	RTT      float64              `json:"rtt_ms"`
-	Loss     float64              `json:"loss_pct"`
-	Message  string               `json:"message"`
-	OIDs     map[string]any       `json:"oids,omitempty"`
-	Columns  map[string][]float64 `json:"columns,omitempty"`
-	Data     map[string]any       `json:"data,omitempty"`
+	OK        bool                 `json:"ok"`
+	Warning   bool                 `json:"warning"`
+	HasValue  bool                 `json:"has_value"`
+	Value     float64              `json:"value"`
+	ValueText string               `json:"value_text,omitempty"`
+	RTT       float64              `json:"rtt_ms"`
+	Loss      float64              `json:"loss_pct"`
+	Message   string               `json:"message"`
+	OIDs      map[string]any       `json:"oids,omitempty"`
+	Columns   map[string][]float64 `json:"columns,omitempty"`
+	Data      map[string]any       `json:"data,omitempty"`
 }
 
 type Manager struct {

@@ -19,7 +19,7 @@ import { apiGet, apiSend, getUser } from '../api'
 import { useRealtime } from '../realtime'
 import { confirmAction } from '../confirm'
 import type { CanvasData, DashboardPanel, DashboardSummary, MapInfo, MetricSeries, PanelWidget } from '../types'
-import { Button, EmptyState, Field, Modal, Spinner, formatBps, statusClass } from '../ui'
+import { Button, EmptyState, Field, Modal, Spinner, formatBps, formatMetricNumber, formatMetricValue, statusClass } from '../ui'
 
 const COLORS = ['#2563eb', '#0891b2', '#7c3aed', '#16a34a', '#f59e0b', '#dc2626', '#0f766e', '#db2777']
 const RANGES = ['1h', '6h', '24h', '7d', '30d']
@@ -62,6 +62,8 @@ function ChartWidget({ widget, refreshKey }: { widget: PanelWidget; refreshKey: 
     return Array.from(byTime.values()).sort((a, b) => a.time.localeCompare(b.time))
   }, [series])
   const isBps = series.some(s => s.unit === 'bps')
+  const units = new Set(series.map(s => s.unit || ''))
+  const singleUnit = units.size === 1 ? (series[0]?.unit || '') : ''
   if (!widget.series?.length) return <div className="widget-empty">Selecciona una o varias series al editar el panel.</div>
   if (loading && !series.length) return <div className="widget-empty"><Spinner label="Cargando serie" /></div>
   if (!chart.length) return <div className="widget-empty">Sin datos en el rango seleccionado.</div>
@@ -71,10 +73,11 @@ function ChartWidget({ widget, refreshKey }: { widget: PanelWidget; refreshKey: 
         <LineChart data={chart} margin={{ top: 6, right: 12, left: 0, bottom: 0 }}>
           <CartesianGrid stroke="#eef2f7" vertical={false} />
           <XAxis dataKey="time" hide />
-          <YAxis tick={{ fontSize: 9, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={isBps ? 60 : 42} tickFormatter={v => isBps ? formatBps(Number(v)) : Number(v).toFixed(0)} />
+          <YAxis tick={{ fontSize: 9, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={isBps ? 60 : 44} tickFormatter={v => isBps ? formatBps(Number(v)) : formatMetricNumber(Number(v), singleUnit)} />
           <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 11 }} labelFormatter={v => new Date(v).toLocaleString('es-ES')} formatter={(value: any, name: any) => {
             const idx = Number(String(name).replace('s', ''))
-            return [isBps ? formatBps(Number(value)) : Number(value).toFixed(2), series[idx]?.label || name]
+            const s = series[idx]
+            return [s?.unit === 'bps' ? formatBps(Number(value)) : formatMetricValue(Number(value), s?.unit || ''), s?.label || name]
           }} />
           <Legend wrapperStyle={{ fontSize: 10 }} formatter={(value: any) => {
             const idx = Number(String(value).replace('s', ''))

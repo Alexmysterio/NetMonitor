@@ -88,6 +88,7 @@ type probeResult struct {
 	Warning   bool
 	HasValue  bool
 	Value     float64
+	ValueText string
 	RTT       float64
 	Loss      float64
 	Message   string
@@ -513,16 +514,16 @@ func (p *Poller) applyResult(ctx context.Context, j job, res probeResult) {
 
 	_, err := p.pool.Exec(ctx, `
 		UPDATE device_services
-		SET status=$2::text, current_retry_count=$3, current_up_count=$4, last_value=$5, last_output_message=$6,
-		    last_status_change_at = CASE WHEN status <> $2::text THEN $7 ELSE last_status_change_at END,
+		SET status=$2::text, current_retry_count=$3, current_up_count=$4, last_value=$5, last_value_text=$6, last_output_message=$7,
+		    last_status_change_at = CASE WHEN status <> $2::text THEN $8 ELSE last_status_change_at END,
 		    updated_at=NOW()
 		WHERE id=$1
-	`, j.ServiceID, newStatus, newRetry, upCount, nullableFloat(res.Value, res.HasValue), res.Message, now)
+	`, j.ServiceID, newStatus, newRetry, upCount, nullableFloat(res.Value, res.HasValue), res.ValueText, res.Message, now)
 	if err != nil {
 		log.Printf("update service %s: %v", j.ServiceID, err)
 	}
 
-	if res.HasValue || res.RTT > 0 {
+	if res.ValueText == "" && (res.HasValue || res.RTT > 0) {
 		_, _ = p.pool.Exec(ctx, `
 			INSERT INTO service_metrics (time, device_id, service_id, value, rtt_ms, packet_loss_pct)
 			VALUES ($1,$2,$3,$4,$5,$6)

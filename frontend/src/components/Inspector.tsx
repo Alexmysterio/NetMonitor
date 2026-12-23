@@ -25,7 +25,7 @@ import {
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiGet, apiSend } from '../api'
 import type { CanvasData, CanvasElement, CanvasLink, Device, DeviceInterface, SnmpProfile, Shape } from '../types'
-import { Button, deviceTypeLabel, Field, formatBps, IconButton, KeyValue, Modal, StatusDot, timeAgo, statusClass } from '../ui'
+import { Button, deviceTypeLabel, Field, formatBps, formatMetricNumber, formatMetricValue, IconButton, KeyValue, Modal, StatusDot, timeAgo, statusClass, serviceValue } from '../ui'
 import SnmpInfoModal from './SnmpInfoModal'
 import SnmpInfoSections from './SnmpInfoSections'
 import NodeIcon from './NodeIcon'
@@ -44,10 +44,11 @@ const SHAPES: { id: Shape; label: string; icon: React.ReactNode }[] = [
   { id: 'hexagon', label: 'Hex.', icon: <Hexagon size={13} /> },
 ]
 
-function MetricChart({ data, kind }: { data: any[]; kind: 'latency' | 'traffic' }) {
+function MetricChart({ data, kind, unit = '' }: { data: any[]; kind: 'service' | 'traffic'; unit?: string }) {
   if (!data.length) {
     return <div className="chart-empty">Sin datos históricos todavía.<br /><span>El poller irá rellenando la serie temporal.</span></div>
   }
+  const isTraffic = kind === 'traffic'
   return (
     <div className="mini-chart">
       <ResponsiveContainer width="100%" height={130}>
@@ -64,19 +65,23 @@ function MetricChart({ data, kind }: { data: any[]; kind: 'latency' | 'traffic' 
           </defs>
           <CartesianGrid stroke="#eef2f7" vertical={false} />
           <XAxis dataKey="time" hide />
-          <YAxis tick={{ fontSize: 9, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={kind === 'traffic' ? 58 : 42} tickFormatter={v => kind === 'traffic' ? formatBps(Number(v)) : `${Number(v).toFixed(0)}`} />
+          <YAxis tick={{ fontSize: 9, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={isTraffic ? 58 : 48}
+            tickFormatter={v => isTraffic ? formatBps(Number(v)) : formatMetricNumber(Number(v), unit)} />
           <Tooltip
             contentStyle={{ borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 11, boxShadow: '0 8px 24px rgba(15,23,42,.08)' }}
             labelFormatter={v => new Date(v).toLocaleString('es-ES')}
-            formatter={(value: any, name: any) => [kind === 'traffic' ? formatBps(Number(value)) : `${Number(value).toFixed(1)} ms`, name === 'tx_bps' ? 'TX' : name === 'rx_bps' ? 'RX' : 'Latencia']}
+            formatter={(value: any, name: any) => [
+              isTraffic ? formatBps(Number(value)) : formatMetricValue(Number(value), unit),
+              isTraffic ? (name === 'tx_bps' ? 'TX' : 'RX') : 'Valor',
+            ]}
           />
-          {kind === 'traffic' ? (
+          {isTraffic ? (
             <>
               <Area type="monotone" dataKey="rx_bps" stroke="#0891b2" fill="url(#trafficFill)" strokeWidth={1.8} dot={false} />
               <Area type="monotone" dataKey="tx_bps" stroke="#7c3aed" fill="transparent" strokeWidth={1.4} dot={false} />
             </>
           ) : (
-            <Area type="monotone" dataKey="rtt_ms" stroke="#2563eb" fill="url(#chartFill)" strokeWidth={1.8} dot={false} />
+            <Area type="monotone" dataKey="value" stroke="#2563eb" fill="url(#chartFill)" strokeWidth={1.8} dot={false} />
           )}
         </AreaChart>
       </ResponsiveContainer>
@@ -603,7 +608,7 @@ function ElementInspector({
                 <div key={s.id} className="mini-service-row">
                   <StatusDot status={s.status} />
                   <span>{s.probe_name}</span>
-                  <span className="mono muted">{s.last_value ? `${s.last_value.toFixed(1)}${s.unit}` : '—'}</span>
+                  <span className="mono muted">{serviceValue(s)}</span>
                 </div>
               ))}
               {!device?.services.length && <div className="muted small">Sin sondas asignadas.</div>}
@@ -638,10 +643,17 @@ function ElementInspector({
               />
 
               {activeService && (
-                <>
-                  <div className="chart-head"><span>Últimas 24 h · {activeService.probe_name}</span><span className="mono muted">{activeService.interval_sec}s</span></div>
-                  <MetricChart data={metrics} kind="latency" />
-                </>
+                (activeService.is_text || activeService.last_value_text) ? (
+                  <div className="service-text-current">
+                    <span>Última lectura</span>
+                    <b className="mono">{serviceValue(activeService)}</b>
+                  </div>
+                ) : (
+                  <>
+                    <div className="chart-head"><span>Últimas 24 h · {activeService.probe_name}</span><span className="mono muted">{activeService.interval_sec}s</span></div>
+                    <MetricChart data={metrics} kind="service" unit={activeService.unit} />
+                  </>
+                )
               )}
             </div>
           )}

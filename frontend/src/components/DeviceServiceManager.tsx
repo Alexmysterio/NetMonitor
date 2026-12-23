@@ -3,7 +3,7 @@ import { Activity, AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react'
 import { apiGet, apiSend } from '../api'
 import { confirmAction } from '../confirm'
 import type { DeviceService } from '../types'
-import { Button, EmptyState, Field, Modal, Spinner, StatusDot } from '../ui'
+import { Button, EmptyState, Field, Modal, Spinner, StatusDot, serviceValue } from '../ui'
 
 type ServiceFormState = {
   custom_name: string
@@ -179,7 +179,7 @@ export default function DeviceServiceManager({
                 </span>
               </div>
               <div className="service-row-value">
-                {service.last_value ? service.last_value.toFixed(1) : '—'}<small>{service.unit}</small>
+                {serviceValue(service)}
               </div>
               {canEdit && (
                 <div className="service-row-actions" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>

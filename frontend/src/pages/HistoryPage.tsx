@@ -3,7 +3,7 @@ import { CalendarRange, LineChart as LineChartIcon, RefreshCcw, Search } from 'l
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { apiGet } from '../api'
 import type { MetricPoint, MetricSeries } from '../types'
-import { Button, EmptyState, Field, Spinner, formatBps } from '../ui'
+import { Button, EmptyState, Field, Spinner, formatBps, formatMetricNumber, formatMetricValue } from '../ui'
 
 const COLORS = ['#2563eb', '#0891b2', '#7c3aed', '#16a34a', '#f59e0b', '#dc2626', '#0f766e', '#db2777', '#64748b', '#ea580c', '#4f46e5', '#059669']
 const RANGES = ['1h', '6h', '24h', '7d', '30d']
@@ -64,6 +64,8 @@ export default function HistoryPage() {
     return Array.from(byTime.values()).sort((a, b) => a.time.localeCompare(b.time))
   }, [series])
   const isBps = series.some(s => s.unit === 'bps')
+  const units = new Set(series.map(s => s.unit || ''))
+  const singleUnit = units.size === 1 ? (series[0]?.unit || '') : ''
   const filtered = catalog.filter(c => !q || c.label.toLowerCase().includes(q.toLowerCase()))
 
   const toggle = (id: string) => {
@@ -122,10 +124,11 @@ export default function HistoryPage() {
                 <LineChart data={chart} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
                   <CartesianGrid stroke="#eef2f7" vertical={false} />
                   <XAxis dataKey="time" tick={{ fontSize: 9, fill: '#94a3b8' }} axisLine={false} tickLine={false} tickFormatter={v => new Date(v).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} minTickGap={40} />
-                  <YAxis tick={{ fontSize: 9, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={isBps ? 66 : 46} tickFormatter={v => isBps ? formatBps(Number(v)) : Number(v).toFixed(0)} />
+                  <YAxis tick={{ fontSize: 9, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={isBps ? 66 : 46} tickFormatter={v => isBps ? formatBps(Number(v)) : formatMetricNumber(Number(v), singleUnit)} />
                   <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 11 }} labelFormatter={v => new Date(v).toLocaleString('es-ES')} formatter={(value: any, name: any) => {
                     const idx = Number(String(name).replace('s', ''))
-                    return [isBps ? formatBps(Number(value)) : Number(value).toFixed(2), series[idx]?.label || name]
+                    const s = series[idx]
+                    return [s?.unit === 'bps' ? formatBps(Number(value)) : formatMetricValue(Number(value), s?.unit || ''), s?.label || name]
                   }} />
                   <Legend wrapperStyle={{ fontSize: 10 }} formatter={(value: any) => {
                     const idx = Number(String(value).replace('s', ''))
@@ -139,7 +142,7 @@ export default function HistoryPage() {
           <div className="history-legend">
             {series.map((s, i) => {
               const last = s.points[s.points.length - 1]?.value
-              return <div key={s.id}><i style={{ background: COLORS[i % COLORS.length] }} /><span>{s.label}</span><b>{last == null ? '—' : s.unit === 'bps' ? formatBps(last) : `${last.toFixed(2)} ${s.unit}`}</b></div>
+              return <div key={s.id}><i style={{ background: COLORS[i % COLORS.length] }} /><span>{s.label}</span><b>{last == null ? '—' : s.unit === 'bps' ? formatBps(last) : formatMetricValue(last, s.unit)}</b></div>
             })}
           </div>
         </section>

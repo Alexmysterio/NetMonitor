@@ -21,6 +21,7 @@
 - Validación de ciclos de mapas, permisos de sondas en detalle/métricas y métricas de enlaces restringidas por dispositivo.
 - ICMP en el core no root: la imagen lanza el core con `setpriv` conservando `cap_net_raw` como capability ambiental, para que los pings funcionen como usuario `netmonitor`.
 - Inspector de dispositivo: la sonda seleccionada se conserva entre refrescos en tiempo real; solo vuelve a Ping si la sonda elegida se elimina o deja de existir.
+- Sondas y gráficos: CPU y temperatura grafican su valor real con unidad, los porcentajes se muestran sin decimales y el uptime se muestra formateado sin gráfico (migración 009).
 
 ### Mejorado
 

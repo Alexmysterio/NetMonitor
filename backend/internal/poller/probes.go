@@ -159,14 +159,15 @@ func (p *Poller) probeSNMP(ctx context.Context, j job) (probeResult, error) {
 	dslCtx := &dsl.Context{OIDs: values, Columns: columns, Rates: rates}
 	value := firstNumeric
 	hasValue := hasNumeric
+	valueText := ""
 	if strings.TrimSpace(j.ValueExpr) != "" {
-		if v, err := dsl.Parse(j.ValueExpr); err == nil {
-			if out, err := v.Eval(dslCtx); err == nil {
-				if f, ok := toNumber(out); ok {
-					value = f
-					hasValue = true
-				}
-			}
+		// An explicit value_expression owns the result: never fall back to the
+		// first OID (which is usually sysUpTime) when it returns text or fails.
+		value, hasValue = 0, false
+		if f, text, numeric, textResult := evalValueExpression(j.ValueExpr, dslCtx); numeric {
+			value, hasValue = f, true
+		} else if textResult {
+			valueText = text
 		}
 	}
 	if strings.TrimSpace(j.ErrorExpr) != "" {
@@ -174,7 +175,7 @@ func (p *Poller) probeSNMP(ctx context.Context, j job) (probeResult, error) {
 			if out, err := expr.Eval(dslCtx); err == nil {
 				msg := strings.TrimSpace(dsl.Stringify(out))
 				if msg != "" {
-					return probeResult{OK: false, Message: msg, Value: value, HasValue: hasValue, OIDs: values, Columns: columns}, nil
+					return probeResult{OK: false, Message: msg, Value: value, ValueText: valueText, HasValue: hasValue, OIDs: values, Columns: columns}, nil
 				}
 			}
 		}
@@ -191,12 +192,14 @@ func (p *Poller) probeSNMP(ctx context.Context, j job) (probeResult, error) {
 	}
 	msg := "SNMP OK"
 	if hasValue {
-		msg = fmt.Sprintf("%s%s", dsl.Stringify(value), unitSuffix(j.Unit))
+		msg = fmt.Sprintf("%s%s", dsl.FormatValue(value, j.Unit), unitSuffix(j.Unit))
+	} else if valueText != "" {
+		msg = valueText
 	}
 	if warning {
 		msg = warningMsg + " · " + msg
 	}
-	return probeResult{OK: true, Warning: warning, Value: value, HasValue: hasValue, Message: msg, OIDs: values, Columns: columns}, nil
+	return probeResult{OK: true, Warning: warning, Value: value, ValueText: valueText, HasValue: hasValue, Message: msg, OIDs: values, Columns: columns}, nil
 }
 
 func (p *Poller) probeTCP(ctx context.Context, j job) (probeResult, error) {
@@ -409,12 +412,14 @@ func (p *Poller) probeFunction(ctx context.Context, j job) (probeResult, error) 
 	if err != nil {
 		return probeResult{}, err
 	}
-	msg := strings.TrimSpace(dsl.Stringify(out))
-	if msg == "" {
+	f, text, numeric, textResult := classifyProbeValue(out)
+	if numeric {
+		return probeResult{OK: true, Value: f, HasValue: true, Message: dsl.FormatValue(f, j.Unit) + unitSuffix(j.Unit)}, nil
+	}
+	if !textResult {
 		return probeResult{OK: false, Message: "la función devolvió un valor vacío"}, nil
 	}
-	f, _ := toNumber(out)
-	return probeResult{OK: true, Value: f, HasValue: true, Message: msg}, nil
+	return probeResult{OK: true, ValueText: text, Message: text}, nil
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -523,6 +528,34 @@ func toNumber(v any) (float64, bool) {
 		return f, err == nil
 	}
 	return 0, false
+}
+
+// classifyProbeValue separates numeric values (plotted/stored as numbers) from
+// formatted text values such as uptime_format() (shown without a chart).
+func classifyProbeValue(out any) (value float64, text string, numeric, textResult bool) {
+	if f, ok := toNumber(out); ok {
+		return f, "", true, false
+	}
+	text = strings.TrimSpace(dsl.Stringify(out))
+	if text == "" {
+		return 0, "", false, false
+	}
+	return 0, text, false, true
+}
+
+func evalValueExpression(expr string, ctx *dsl.Context) (value float64, text string, numeric, textResult bool) {
+	if strings.TrimSpace(expr) == "" {
+		return 0, "", false, false
+	}
+	parsed, err := dsl.Parse(expr)
+	if err != nil {
+		return 0, "", false, false
+	}
+	out, err := parsed.Eval(ctx)
+	if err != nil {
+		return 0, "", false, false
+	}
+	return classifyProbeValue(out)
 }
 
 func boolCfg(m map[string]any, key string, def bool) bool {

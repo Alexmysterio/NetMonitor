@@ -59,3 +59,20 @@ func TestUnknownFunctionsDoNotPanic(t *testing.T) {
 		t.Fatalf("unknown function should render blank, got %q", got)
 	}
 }
+
+func TestFormatValueUsesWholePercentages(t *testing.T) {
+	if got := FormatValue(42.6, "%"); got != "43" {
+		t.Fatalf("percentage = %q, want 43", got)
+	}
+	if got := FormatValue(48.5, "°C"); got != "48.5" {
+		t.Fatalf("temperature = %q, want 48.5", got)
+	}
+}
+
+func TestFormatUptime(t *testing.T) {
+	// 4 days, 5 hours, 12 minutes in 1/100s ticks.
+	ticks := float64(((4*24+5)*60+12)*60) * 100
+	if got := FormatUptime(ticks); got != "4d 5h 12m" {
+		t.Fatalf("uptime = %q, want 4d 5h 12m", got)
+	}
+}

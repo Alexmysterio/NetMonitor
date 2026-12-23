@@ -518,6 +518,9 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .mini-chart { margin: 0 -4px; }
 .chart-empty { height: 130px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #fbfcfe; border: 1px dashed #e2e8f0; border-radius: 8px; color: #94a3b8; font-size: 9.5px; text-align: center; line-height: 1.6; }
 .chart-empty span { font-size: 8.5px; color: #b6c2d1; }
+.service-text-current { margin-top: 9px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #eef2f7; border-radius: 8px; background: #fbfcfe; }
+.service-text-current span { font-size: 9px; color: #64748b; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
+.service-text-current b { font-size: 14px; color: #1e293b; }
 .shape-options { display: flex; gap: 4px; flex-wrap: wrap; }
 .shape-options.compact { display: grid; grid-template-columns: repeat(3, 1fr); }
 .shape-option { display: flex; align-items: center; gap: 4px; border: 1px solid #e6ebf2; background: #fff; border-radius: 7px; padding: 5px 7px; font-size: 8.5px; color: #64748b; }

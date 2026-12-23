@@ -62,7 +62,7 @@ func (p *Poller) probeViaAgent(ctx context.Context, j job) (probeResult, error) 
 	}
 	return probeResult{
 		OK: result.OK, Warning: result.Warning, HasValue: result.HasValue,
-		Value: result.Value, RTT: result.RTT, Loss: result.Loss,
+		Value: result.Value, ValueText: result.ValueText, RTT: result.RTT, Loss: result.Loss,
 		Message: message, OIDs: oids, Columns: result.Columns,
 	}, nil
 }

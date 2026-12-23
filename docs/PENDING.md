@@ -171,6 +171,16 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 
 ---
 
+## 8. Revisión de sondas y gráficos (2026-12-23)
+
+- [x] **8.1 Gráficos de sondas**: el inspector grafica la serie `value` (no `rtt_ms`) con formato según la unidad; CPU y temperatura vuelven a mostrar gráfico y los enlaces mantienen su tráfico RX/TX.
+- [x] **8.2 Porcentajes sin decimales**: los valores con unidad `%` se muestran sin decimales en servicios, mensajes del poller/agente, gráficos, histórico y paneles; las sondas y funciones integradas de CPU redondean a entero.
+- [x] **8.3 Uptime legible sin gráfico**: las expresiones de valor textual (`uptime_format`) se guardan en `last_value_text` (`009_probe_charts_format.sql`), no generan métricas numéricas ni gráfico y se muestran como texto legible; las series de texto se excluyen del catálogo histórico.
+- [x] **8.4 Revisión de sondas y funciones integradas**: verificadas Ping, HTTP, TCP, UDP, SSH, SMTP, FTP, SNMP CPU/Temperatura/Uptime y las funciones `cpu_usage`, `board_temp`, `sys_uptime` y `poe_power`; paridad del agente remoto para valores textuales y porcentajes.
+- [x] **8.5 Tests y verificación**: tests unitarios de formato DSL y frontend; `go vet`, `go test`, lint, Vitest y build de frontend.
+
+---
+
 ## Registro
 
 - 2026-12-22: creado el documento a partir del análisis del repositorio.
@@ -183,4 +193,5 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 - 2026-12-22: implementado el apartado 7: maestro de enlace limitado a los extremos con validación backend; soporte web móvil (menú lateral deslizante, topbar compacta, controles táctiles y estilos adaptados); estilos de texto libre (color/fondo, tamaño, alineación, negrita, cursiva, subrayado); `ifAlias`/`ifDescr` en interfaces SNMP y en el inspector de enlaces; tipos de dispositivo built-in eliminables; `PATCH` de sondas de dispositivo y gestor de sondas reutilizable en inventario y mapa.
 - 2026-12-22: corregido ICMP en la imagen all-in-one: al ejecutar el core como usuario `netmonitor` se perdían las capabilities del contenedor; supervisord lo lanza mediante `setpriv` con `cap_net_raw` ambiental para que ping/traceroute funcionen sin volver a root.
 - 2026-12-23: corregido el inspector de dispositivo para conservar la sonda seleccionada entre refrescos en tiempo real y no volver siempre a la sonda Ping; solo cambia si la sonda seleccionada se elimina o deja de existir.
+- 2026-12-23: revisadas las sondas y funciones integradas: los gráficos de servicio usan el valor real con su unidad (CPU y temperatura), los porcentajes se muestran sin decimales, el uptime se muestra formateado sin gráfico ni métricas numéricas (migración 009) y el agente remoto replica el mismo tratamiento.
 

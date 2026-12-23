@@ -43,6 +43,29 @@ export function formatBps(bps: number): string {
   return `${value >= 100 ? value.toFixed(0) : value.toFixed(value >= 10 ? 1 : 2)} ${units[i]}`
 }
 
+export function formatMetricNumber(value: number, unit = ''): string {
+  if (!Number.isFinite(value)) return '—'
+  const u = (unit || '').trim()
+  if (u === '%') return String(Math.round(value))
+  const decimals = u === 'ms' || u === '°C' || u === 'W' ? 1 : 2
+  return Number(value.toFixed(decimals)).toString()
+}
+
+export function formatMetricValue(value: number, unit = ''): string {
+  if (!Number.isFinite(value)) return '—'
+  const u = (unit || '').trim()
+  const number = formatMetricNumber(value, u)
+  if (!u) return number
+  if (u === '%' || u.startsWith('°') || u.startsWith('dB')) return `${number}${u}`
+  return `${number} ${u}`
+}
+
+export function serviceValue(service: { last_value?: number | null; last_value_text?: string; unit?: string }): string {
+  if (service.last_value_text) return service.last_value_text
+  if (service.last_value == null) return '—'
+  return formatMetricValue(Number(service.last_value), service.unit || '')
+}
+
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '—'
   if (seconds < 60) return `${Math.round(seconds)}s`

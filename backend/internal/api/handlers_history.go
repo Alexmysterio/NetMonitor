@@ -121,7 +121,9 @@ func (s *Server) metricsCatalog(w http.ResponseWriter, r *http.Request) {
 		FROM devices d
 		JOIN device_services ds ON ds.device_id=d.id AND ds.is_enabled=TRUE
 		JOIN probes p ON p.id=ds.probe_id
-		WHERE ($1::uuid[] IS NULL OR d.id = ANY($1::uuid[]))
+		WHERE COALESCE(ds.last_value_text,'') = ''
+		  AND COALESCE(p.value_expression,'') NOT ILIKE '%uptime_format%'
+		  AND ($1::uuid[] IS NULL OR d.id = ANY($1::uuid[]))
 		  AND ($2::uuid[] IS NULL OR EXISTS (
 		      SELECT 1 FROM map_elements me WHERE me.device_id=d.id AND me.map_id = ANY($2::uuid[])))
 		  AND (cardinality($3::text[])=0 OR p.probe_type = ANY($3::text[]))

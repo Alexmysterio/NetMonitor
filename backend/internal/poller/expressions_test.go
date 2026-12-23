@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/netmonitor/netmonitor/internal/dsl"
 )
 
 func TestApplyProbeExpressionsNonSNMP(t *testing.T) {
@@ -64,5 +66,32 @@ func TestAvailabilityExpressionUsesProbeVars(t *testing.T) {
 	}
 	if ok {
 		t.Fatal("expected availability expression to be false")
+	}
+}
+
+func TestClassifyProbeValueTextAndNumber(t *testing.T) {
+	ctx := &dsl.Context{
+		OIDs: map[string]any{"1.3.6.1.2.1.1.3.0": float64(((4*24+5)*60 + 12) * 60 * 100)},
+	}
+	f, text, numeric, textResult := evalValueExpression(`uptime_format(oid("1.3.6.1.2.1.1.3.0"))`, ctx)
+	if numeric || !textResult || f != 0 || text != "4d 5h 12m" {
+		t.Fatalf("uptime expression should be text: f=%v text=%q numeric=%v textResult=%v", f, text, numeric, textResult)
+	}
+	f, text, numeric, textResult = evalValueExpression(`round(oid("1.3.6.1.2.1.1.3.0") / 100, 0)`, ctx)
+	if !numeric || textResult || text != "" || f <= 0 {
+		t.Fatalf("numeric expression failed: f=%v text=%q numeric=%v textResult=%v", f, text, numeric, textResult)
+	}
+}
+
+func TestApplyProbeExpressionsTextField(t *testing.T) {
+	p := &Poller{}
+	j := job{
+		DeviceID: "d1", DeviceName: "router-1", IP: "192.0.2.10", ProbeName: "Uptime",
+		ProbeType: "tcp", ValueExpr: `"12d 4h 08m"`,
+	}
+	res := probeResult{OK: true, HasValue: true, Value: 99, RTT: 10, Message: "TCP abierto"}
+	p.applyProbeExpressions(context.Background(), j, &res)
+	if res.HasValue || res.Value != 0 || res.ValueText != "12d 4h 08m" {
+		t.Fatalf("text value_expression not applied: %+v", res)
 	}
 }

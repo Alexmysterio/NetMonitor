@@ -453,11 +453,15 @@ func probeSNMP(job agents.Job) agents.Result {
 		}
 	}
 	value, hasValue := first, has
+	valueText := ""
 	if job.ValueExpr != "" {
+		value, hasValue = 0, false
 		if expr, err := dsl.Parse(job.ValueExpr); err == nil {
 			if out, err := expr.Eval(ctx); err == nil {
 				if f, ok := toNumber(out); ok {
 					value, hasValue = f, true
+				} else if text := strings.TrimSpace(dsl.Stringify(out)); text != "" {
+					valueText = text
 				}
 			}
 		}
@@ -465,13 +469,15 @@ func probeSNMP(job agents.Job) agents.Result {
 	if job.ErrorExpr != "" {
 		if expr, err := dsl.Parse(job.ErrorExpr); err == nil {
 			if out, err := expr.Eval(ctx); err == nil && strings.TrimSpace(dsl.Stringify(out)) != "" {
-				return agents.Result{OK: false, Message: dsl.Stringify(out), Value: value, HasValue: hasValue, OIDs: values}
+				return agents.Result{OK: false, Message: dsl.Stringify(out), Value: value, ValueText: valueText, HasValue: hasValue, OIDs: values}
 			}
 		}
 	}
 	warning, msg := false, "SNMP OK"
 	if hasValue {
-		msg = fmt.Sprintf("%s%s", dsl.Stringify(value), unitSuffix(job.Unit))
+		msg = fmt.Sprintf("%s%s", dsl.FormatValue(value, job.Unit), unitSuffix(job.Unit))
+	} else if valueText != "" {
+		msg = valueText
 	}
 	if job.WarningExpr != "" {
 		if expr, err := dsl.Parse(job.WarningExpr); err == nil {
@@ -481,7 +487,7 @@ func probeSNMP(job agents.Job) agents.Result {
 			}
 		}
 	}
-	return agents.Result{OK: true, Warning: warning, Value: value, HasValue: hasValue, Message: msg, OIDs: values, Columns: ctx.Columns}
+	return agents.Result{OK: true, Warning: warning, Value: value, ValueText: valueText, HasValue: hasValue, Message: msg, OIDs: values, Columns: ctx.Columns}
 }
 
 func normalize(pdu gosnmp.SnmpPDU) any {
