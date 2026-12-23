@@ -19,9 +19,9 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
-RUN apk add --no-cache ca-certificates tzdata iputils iproute2 supervisor libcap-setcap \
+RUN apk add --no-cache ca-certificates tzdata iputils iproute2 supervisor setpriv \
     && command -v ip >/dev/null \
-    && command -v setcap >/dev/null
+    && command -v setpriv >/dev/null
 
 WORKDIR /app
 COPY --from=backend /out/netmonitor-core /app/netmonitor-core
@@ -33,7 +33,6 @@ COPY deploy/allinone/supervisord.conf /etc/supervisord.conf
 COPY deploy/allinone/entrypoint.sh /entrypoint.sh
 
 RUN chmod +x /entrypoint.sh \
-    && setcap cap_net_raw+eip /app/netmonitor-core /app/netmonitor-agent \
     && addgroup -S netmonitor \
     && adduser -S -G netmonitor -u 1000 netmonitor \
     && mkdir -p /app/uploads/map-backgrounds /app/uploads/notification-sounds /app/reports /app/certs \
