@@ -1,11 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Activity,
-  BookOpen,
   Braces,
   Check,
-  ChevronDown,
-  ChevronRight,
   Code2,
   Cpu,
   FlaskConical,
@@ -17,7 +14,6 @@ import {
   Plus,
   Radar,
   Radio,
-  Search,
   Server,
   Terminal,
   Timer,
@@ -26,7 +22,7 @@ import {
 } from 'lucide-react'
 import { apiGet, apiSend, getUser } from '../api'
 import { confirmAction } from '../confirm'
-import type { Device, FunctionDef, MapInfo, Probe } from '../types'
+import type { Device, FunctionDef, Probe } from '../types'
 import { Button, EmptyState, Field, Modal, Spinner } from '../ui'
 
 const PROBE_ICON: Record<string, React.ReactNode> = {
@@ -43,72 +39,16 @@ const PROBE_ICON: Record<string, React.ReactNode> = {
   ftp: <Server size={17} />,
 }
 
-type MibObject = { module: string; oid: string; name: string; syntax: string; access: string; description?: string }
-
-function mibFunctionName(name: string) {
-  let out = (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/_+/g, '_')
-  if (!out || /^[0-9]/.test(out)) out = `mib_${out}`
-  return out
-}
-
-function buildMibTree(objects: MibObject[]) {
-  type Node = { segment: string; oid: string; object?: MibObject; children: Map<string, Node> }
-  const root: Node = { segment: '', oid: '', children: new Map() }
-  for (const obj of objects) {
-    let node = root
-    let oid = ''
-    for (const segment of obj.oid.split('.')) {
-      oid = oid ? `${oid}.${segment}` : segment
-      if (!node.children.has(segment)) node.children.set(segment, { segment, oid, children: new Map() })
-      node = node.children.get(segment)!
-    }
-    node.object = obj
-  }
-  return root
-}
-
-function MibTreeNode({ node, depth, selected, onSelect }: { node: any; depth: number; selected: MibObject | null; onSelect: (o: MibObject) => void }) {
-  const [open, setOpen] = useState(depth < 3)
-  const children = Array.from(node.children.values()) as any[]
-  const isSelected = selected?.oid === node.oid && !!node.object
-  return (
-    <div>
-      <div className={`mib-tree-row ${isSelected ? 'selected' : ''}`} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => node.object && onSelect(node.object)}>
-        <button className="mib-tree-toggle" onClick={e => { e.stopPropagation(); setOpen(!open) }} disabled={!children.length}>
-          {children.length ? (open ? <ChevronDown size={12} /> : <ChevronRight size={12} />) : <span />}
-        </button>
-        <span className="mono mib-tree-oid">{node.segment}</span>
-        <span className="mib-tree-name">{node.object?.name || (children.length ? `${children.length} nodos` : '')}</span>
-        {node.object?.access && <small>{node.object.access}</small>}
-      </div>
-      {open && children.map((child: any) => (
-        <MibTreeNode key={child.oid} node={child} depth={depth + 1} selected={selected} onSelect={onSelect} />
-      ))}
-    </div>
-  )
-}
-
 export default function ProbesPage() {
   const canEdit = getUser()?.role !== 'viewer'
   const [probes, setProbes] = useState<Probe[]>([])
   const [functions, setFunctions] = useState<FunctionDef[]>([])
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'probes' | 'functions' | 'mibs'>('probes')
+  const [tab, setTab] = useState<'probes' | 'functions'>('probes')
   const [devices, setDevices] = useState<Device[]>([])
   const [dslTarget, setDslTarget] = useState<'available' | 'value' | 'warning' | 'error'>('value')
   const [dslDevice, setDslDevice] = useState('')
   const [dslTest, setDslTest] = useState('')
-  const [mibObjects, setMibObjects] = useState<MibObject[]>([])
-  const [mibModules, setMibModules] = useState<any[]>([])
-  const [mibQ, setMibQ] = useState('')
-  const [mibModule, setMibModule] = useState('')
-  const [mibSelected, setMibSelected] = useState<MibObject | null>(null)
-  const [mibLoading, setMibLoading] = useState(false)
-  const [labelOpen, setLabelOpen] = useState(false)
-  const [labelMaps, setLabelMaps] = useState<MapInfo[]>([])
-  const [labelMapID, setLabelMapID] = useState('')
-  const [labelElements, setLabelElements] = useState<any[]>([])
-  const [labelElementID, setLabelElementID] = useState('')
   const [probeOpen, setProbeOpen] = useState(false)
   const [probeEditing, setProbeEditing] = useState<Probe | null>(null)
   const [fnOpen, setFnOpen] = useState(false)
@@ -124,36 +64,17 @@ export default function ProbesPage() {
   const load = async () => {
     setLoading(true)
     try {
-      const [p, f, m] = await Promise.all([
+      const [p, f] = await Promise.all([
         apiGet<Probe[]>('/probes'),
         apiGet<FunctionDef[]>('/functions'),
-        apiGet<any[]>('/mibs').catch(() => []),
       ])
       setProbes(p)
       setFunctions(f)
-      setMibModules(m)
     } finally {
       setLoading(false)
     }
   }
   useEffect(() => { void load() }, [])
-
-  const loadMibObjects = async (q = mibQ, module = mibModule) => {
-    setMibLoading(true)
-    try {
-      const params = new URLSearchParams({ q, limit: '1500' })
-      if (module) params.set('module', module)
-      setMibObjects(await apiGet<MibObject[]>(`/mibs/objects?${params.toString()}`))
-    } catch {
-      setMibObjects([])
-    } finally {
-      setMibLoading(false)
-    }
-  }
-  useEffect(() => {
-    if (tab !== 'mibs' || mibObjects.length) return
-    void loadMibObjects('', '')
-  }, [tab])
 
   useEffect(() => {
     if (!probeOpen) return
@@ -264,64 +185,6 @@ export default function ProbesPage() {
     } catch (e) { setError((e as Error).message) }
   }
 
-  const createFunctionFromMib = (obj: MibObject) => {
-    setMibSelected(obj)
-    setFnEditing(null)
-    setFnForm({
-      name: mibFunctionName(obj.name), description: `${obj.module} · ${obj.name}`,
-      expression: `oid("${obj.oid.endsWith('.0') ? obj.oid : obj.oid + '.0'}")`, unit: '',
-    })
-    setError('')
-    setFnOpen(true)
-  }
-
-  const createProbeFromMib = (obj: MibObject) => {
-    setMibSelected(obj)
-    const oid = obj.oid.endsWith('.0') ? obj.oid : obj.oid + '.0'
-    setForm({
-      name: `SNMP · ${obj.name}`, type: 'snmp', description: `${obj.module} · ${obj.oid}`,
-      config: JSON.stringify({ oids: [oid] }, null, 2), available: '', warning: '', errorExpr: '',
-      valueExpr: `oid("${oid}")`, unit: '', interval: 60, timeout: 2500, retries: 2,
-    })
-    setError('')
-    setProbeEditing(null)
-    setProbeOpen(true)
-  }
-
-  const openMibLabel = async (obj: MibObject) => {
-    setMibSelected(obj)
-    setError('')
-    try {
-      const maps = await apiGet<MapInfo[]>('/maps')
-      setLabelMaps(maps)
-      setLabelMapID(maps[0]?.id || '')
-      setLabelElementID('')
-      setLabelElements([])
-      setLabelOpen(true)
-      if (maps[0]) await loadLabelElements(maps[0].id)
-    } catch (e) { setError((e as Error).message) }
-  }
-
-  const loadLabelElements = async (mapId: string) => {
-    const canvas = await apiGet<any>(`/maps/${mapId}/canvas`)
-    setLabelElements((canvas.elements || []).filter((e: any) => e.element_type === 'device' && e.device_id))
-  }
-
-  const applyMibLabel = async () => {
-    if (!mibSelected || !labelMapID || !labelElementID) return
-    setSaving(true); setError('')
-    try {
-      const data = await apiSend<{ function: string }>('/mibs/label', 'POST', {
-        oid: mibSelected.oid, name: mibSelected.name, map_id: labelMapID, element_id: labelElementID,
-      })
-      setLabelOpen(false)
-      await load()
-      alert(`Función [${data.function}()] añadida a la etiqueta del elemento.`)
-    } catch (e) { setError((e as Error).message) } finally { setSaving(false) }
-  }
-
-  const mibTree = useMemo(() => buildMibTree(mibObjects), [mibObjects])
-
   if (loading) return <div className="page-center"><Spinner /></div>
 
   return (
@@ -343,7 +206,6 @@ export default function ProbesPage() {
       <div className="segmented page-segmented">
         <button className={tab === 'probes' ? 'active' : ''} onClick={() => setTab('probes')}><Activity size={15} /> Sondas <span>{probes.length}</span></button>
         <button className={tab === 'functions' ? 'active' : ''} onClick={() => setTab('functions')}><Code2 size={15} /> Funciones <span>{functions.length}</span></button>
-        <button className={tab === 'mibs' ? 'active' : ''} onClick={() => setTab('mibs')}><BookOpen size={15} /> MIB browser <span>{mibObjects.length}</span></button>
       </div>
 
       {tab === 'probes' ? (
@@ -379,7 +241,7 @@ export default function ProbesPage() {
           ))}
           {!probes.length && <EmptyState title="Sin sondas" message="Crea la primera sonda de monitorización." icon={<Activity size={24} />} />}
         </div>
-      ) : tab === 'functions' ? (
+      ) : (
         <div className="function-grid">
           {functions.map(f => (
             <div className="function-card" key={f.id}>
@@ -393,48 +255,6 @@ export default function ProbesPage() {
             </div>
           ))}
           {!functions.length && <EmptyState title="Sin funciones" message="Añade funciones DSL para reutilizar en etiquetas y sondas." icon={<Code2 size={24} />} />}
-        </div>
-      ) : (
-        <div className="mib-browser">
-          <div className="mib-toolbar">
-            <div className="search-inline">
-              <Search size={15} />
-              <input className="input" value={mibQ} onChange={e => setMibQ(e.target.value)} placeholder="Buscar por nombre u OID…" onKeyDown={e => { if (e.key === 'Enter') void loadMibObjects() }} />
-            </div>
-            <select className="input" value={mibModule} onChange={e => { setMibModule(e.target.value); void loadMibObjects(mibQ, e.target.value) }}>
-              <option value="">Todos los módulos</option>
-              {mibModules.map(m => <option key={m.module} value={m.module}>{m.module} ({m.objects})</option>)}
-            </select>
-            <Button variant="secondary" onClick={() => loadMibObjects()} disabled={mibLoading}><Search size={14} /> {mibLoading ? 'Buscando…' : 'Buscar'}</Button>
-          </div>
-          <div className="mib-layout">
-            <div className="mib-tree">
-              {mibLoading ? <Spinner label="Cargando objetos" /> : (
-                Array.from((mibTree.children as Map<string, any>).values()).map((child: any) => (
-                  <MibTreeNode key={child.oid} node={child} depth={0} selected={mibSelected} onSelect={setMibSelected} />
-                ))
-              )}
-              {!mibObjects.length && !mibLoading && <EmptyState title="Sin objetos MIB" message="Importa una MIB en Ajustes o busca por nombre." icon={<BookOpen size={22} />} />}
-            </div>
-            <div className="mib-detail">
-              {mibSelected ? (
-                <>
-                  <span className="eyebrow">{mibSelected.module}</span>
-                  <h3>{mibSelected.name}</h3>
-                  <div className="mono mib-oid">{mibSelected.oid}</div>
-                  <div className="mib-chips"><span>{mibSelected.syntax}</span><span>{mibSelected.access}</span></div>
-                  <p>{mibSelected.description || 'Sin descripción en la MIB.'}</p>
-                  {canEdit && <div className="mib-actions">
-                    <Button variant="secondary" size="sm" onClick={() => createFunctionFromMib(mibSelected)}><Braces size={13} /> Crear función</Button>
-                    <Button variant="secondary" size="sm" onClick={() => createProbeFromMib(mibSelected)}><Activity size={13} /> Crear sonda</Button>
-                    <Button variant="primary" size="sm" onClick={() => openMibLabel(mibSelected)}><Plus size={13} /> Añadir a etiqueta</Button>
-                  </div>}
-                </>
-              ) : (
-                <EmptyState title="Selecciona un objeto" message="Explora el árbol o busca un OID para crear funciones, sondas o etiquetas." icon={<BookOpen size={22} />} />
-              )}
-            </div>
-          </div>
         </div>
       )}
 
@@ -494,26 +314,6 @@ export default function ProbesPage() {
         <Field label="Expresión" hint="Funciones disponibles: oid(), oid_column(), rate(), if(), concatenate(), round(), avg(), bitrate(), uptime_format().">
           <textarea className="input textarea mono" rows={4} value={fnForm.expression} onChange={e => setFnForm({ ...fnForm, expression: e.target.value })} placeholder='round(oid("1.3.6.1.4.1.14988.1.1.3.10.0") / 10, 1)' />
         </Field>
-        {error && <div className="form-error">{error}</div>}
-      </Modal>
-
-      <Modal open={labelOpen} onClose={() => setLabelOpen(false)} title="Añadir OID a etiqueta" subtitle={mibSelected ? `${mibSelected.name} · ${mibSelected.oid}` : ''} width={620}
-        footer={<><Button variant="ghost" onClick={() => setLabelOpen(false)}>Cancelar</Button><Button variant="primary" onClick={applyMibLabel} disabled={saving || !labelElementID}>{saving ? 'Aplicando…' : 'Añadir a etiqueta'}</Button></>}>
-        <div className="form-grid two">
-          <Field label="Mapa">
-            <select className="input" value={labelMapID} onChange={async e => { setLabelMapID(e.target.value); setLabelElementID(''); await loadLabelElements(e.target.value) }}>
-              <option value="">— Selecciona mapa</option>
-              {labelMaps.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Dispositivo del mapa">
-            <select className="input" value={labelElementID} onChange={e => setLabelElementID(e.target.value)}>
-              <option value="">— Selecciona nodo</option>
-              {labelElements.map(e => <option key={e.id} value={e.id}>{e.device?.name || e.rendered_label || e.id}</option>)}
-            </select>
-          </Field>
-        </div>
-        <p className="muted small">Se creará una función DSL con el OID y se añadirá a la plantilla de etiqueta del nodo. Si la función ya existe, se reutiliza.</p>
         {error && <div className="form-error">{error}</div>}
       </Modal>
     </div>

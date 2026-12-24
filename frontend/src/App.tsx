@@ -9,6 +9,7 @@ import DevicesPage from './pages/DevicesPage'
 import OutagesPage from './pages/OutagesPage'
 import ProbesPage from './pages/ProbesPage'
 import SettingsPage from './pages/SettingsPage'
+import SnmpPage from './pages/SnmpPage'
 import NetworksPage from './pages/NetworksPage'
 import PanelsPage from './pages/PanelsPage'
 import HistoryPage from './pages/HistoryPage'
@@ -39,9 +40,11 @@ export default function App() {
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/routeros" element={<RouterOSPage />} />
           <Route path="/traps" element={<TrapsPage />} />
+          <Route path="/snmp" element={<SnmpPage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/imports" element={<ImportsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings" element={<Navigate to="/settings/channels" replace />} />
+          <Route path="/settings/:section" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/maps" replace />} />
         </Route>
       </Routes>

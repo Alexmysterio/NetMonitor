@@ -226,6 +226,16 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 
 ---
 
+## 14. Mapa profesional y reorganización del menú (2026-12-24)
+
+- [x] **14.1 Mapa renovado**: nodos con bandeja de icono, acento de color por tipo, sombras y estados glass; enlaces con halo, etiquetas por nivel de tráfico y mejor contraste; zonas con etiqueta tipo chip; cabecera con contadores de nodos/enlaces y separador de acciones; controles de zoom recolocados; indicador de modo edición; estados vacíos en tarjeta y modal de ajustes del mapa dividido en secciones (apariencia, fondo, polling y etiqueta).
+- [x] **14.2 Menú reorganizado**: nuevas secciones **Operación**, **Red y SNMP** y **Administración**; “Redes y listas” pasa a **Descubrimiento y listas**; “Informes avanzados” pasa a Operación; “Ajustes” queda como acceso único al espacio de configuración.
+- [x] **14.3 Ajustes divididos por dominio**: nuevo espacio `/settings/:section` con navegación lateral agrupada en **Avisos** (Canales, Reglas de alerta, Mantenimiento, NOC y sonidos), **Inventario** (Tipos de dispositivo, Agentes remotos) y **Acceso y seguridad** (Usuarios, Grupos, API keys, Auditoría). Cada sección es una pantalla propia con título, subtítulo y acciones independientes.
+- [x] **14.4 SNMP y MIBs**: el navegador MIB sale de “Sondas y funciones” y se une a los perfiles y al refresco SNMP en una página propia `/snmp` con pestañas **Perfiles SNMP** y **Catálogo MIB**, incluyendo importación/eliminación de módulos y creación rápida de funciones, sondas o etiquetas.
+- [x] **14.5 Verificación**: lint, TypeScript, Vitest, build de frontend, `go vet`, `go test` y revisión visual de mapa, ajustes y SNMP en escritorio.
+
+---
+
 ## Registro
 
 - 2026-12-22: creado el documento a partir del análisis del repositorio.
@@ -244,4 +254,5 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 - 2026-12-24: nuevos tipos predefinidos AP Exterior (sector direccional), AP Interior, PTP (antena parabólica WiMax) y Máquina Virtual (VM), con subida manual de iconos SVG desde el editor de tipos (migración 012).
 - 2026-12-24: permitidos enlaces a etiquetas de texto libre, nuevo icono 3D de mapa/submapa y SNMP Walk sin OID recorriendo todo el árbol desde `1.3.6.1` con hasta 10.000 resultados.
 - 2026-12-24: sonda Ping por defecto con timeout de 3000 ms (migración 013) y renovación visual global del frontend: barra lateral oscura tipo NOC, topbar con estado en directo, tarjetas, tablas, modales y pantalla de acceso renovados, iconos vectoriales en el login y favicon propio.
+- 2026-12-24: mapa renovado (nodos con bandeja de icono y acento por tipo, enlaces y etiquetas refinados, controles recolocados, cabecera con contadores y ajustes por secciones), menú reorganizado en Operación/Red y SNMP/Administración, Ajustes dividido por dominios con navegación agrupada y nueva página SNMP y MIBs con perfiles y catálogo MIB.
 

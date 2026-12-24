@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { Activity, AlertTriangle, Bell, BellRing, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Globe, KeyRound, Mail, MessageSquare, Monitor, Pause, Pencil, Play, Plus, Radio, RefreshCw, ScrollText, Search, Send, Server, Shield, SlidersHorizontal, Terminal, Trash2, Upload, UserRound, Webhook } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Activity, AlertTriangle, Bell, BellRing, ChevronLeft, ChevronRight, Copy, Globe, KeyRound, Mail, MessageSquare, Monitor, Pause, Pencil, Play, Plus, Radio, RefreshCw, ScrollText, Search, Send, Server, Shield, SlidersHorizontal, Terminal, Trash2, Upload, UserRound, Webhook } from 'lucide-react'
 import { api, apiGet, apiSend, apiUpload, getUser } from '../api'
 import { confirmAction } from '../confirm'
 import type { Agent, DeviceCredentialKind, NotificationChannel, NotificationDelivery, SnmpProfile } from '../types'
@@ -127,10 +128,39 @@ function defaultChannelConfig(type: string): Record<string, string> {
   return { ...(CHANNEL_DEFAULTS[type] || {}) }
 }
 
+type SettingsTab = 'channels' | 'rules' | 'maintenance' | 'noc' | 'types' | 'agents' | 'users' | 'groups' | 'api_keys' | 'audit'
+
+const SETTINGS_META: Record<SettingsTab, { eyebrow: string; title: string; subtitle: string }> = {
+  channels: { eyebrow: 'Avisos · Canales', title: 'Canales de notificación', subtitle: 'Telegram, email, webhooks y otros destinos para recibir alertas, con historial de entregas y reintentos.' },
+  rules: { eyebrow: 'Avisos · Reglas', title: 'Reglas de alerta', subtitle: 'Define cuándo se notifica cada transición, la agrupación, el escalado y los resúmenes periódicos.' },
+  maintenance: { eyebrow: 'Avisos · Mantenimiento', title: 'Ventanas de mantenimiento', subtitle: 'Silencia avisos durante tareas programadas y configura los festivos globales.' },
+  noc: { eyebrow: 'Avisos · Experiencia NOC', title: 'NOC y sonidos', subtitle: 'Popups, destello visual y sonidos personalizados para las alertas en tiempo real.' },
+  types: { eyebrow: 'Inventario · Catálogo', title: 'Tipos de dispositivo', subtitle: 'Iconos, formas, sondas por defecto y perfiles SNMP heredados para cada tipo de equipo.' },
+  agents: { eyebrow: 'Inventario · Sondeo remoto', title: 'Agentes remotos', subtitle: 'Sondeo distribuido para sedes remotas: cuotas, releases y despliegue.' },
+  users: { eyebrow: 'Acceso y seguridad · Usuarios', title: 'Usuarios', subtitle: 'Cuentas, roles y restricciones de acceso a mapas, grupos, dispositivos y sondas.' },
+  groups: { eyebrow: 'Acceso y seguridad · Grupos', title: 'Grupos de dispositivos', subtitle: 'Agrupa equipos para asignar permisos y aplicar políticas de sondeo.' },
+  api_keys: { eyebrow: 'Acceso y seguridad · Integraciones', title: 'API keys', subtitle: 'Claves para integraciones externas mediante la cabecera X-API-Key.' },
+  audit: { eyebrow: 'Acceso y seguridad · Auditoría', title: 'Auditoría', subtitle: 'Últimas 500 operaciones de escritura registradas en el sistema.' },
+}
+
 export default function SettingsPage() {
+  const { section } = useParams<{ section?: string }>()
+  const navigate = useNavigate()
+  const sessionUser = getUser()
+  const isAdmin = sessionUser?.role === 'admin'
+  const isEditor = sessionUser?.role !== 'viewer'
+  const allowedTabs: SettingsTab[] = [
+    'channels', 'rules', 'noc',
+    ...(isEditor ? ['maintenance' as SettingsTab] : []),
+    ...(isAdmin ? ['types', 'agents', 'users', 'groups', 'api_keys', 'audit'] as SettingsTab[] : []),
+  ]
+  const tab: SettingsTab = allowedTabs.includes(section as SettingsTab) ? section as SettingsTab : 'channels'
+  useEffect(() => {
+    if (section !== tab) navigate(`/settings/${tab}`, { replace: true })
+  }, [section, tab, navigate])
+
   const [channels, setChannels] = useState<NotificationChannel[]>([])
   const [profiles, setProfiles] = useState<SnmpProfile[]>([])
-  const [snmpRefresh, setSnmpRefresh] = useState({ system_sec: 300, interfaces_sec: 60, ips_sec: 300, arp_sec: 300, routes_sec: 600 })
   const [rules, setRules] = useState<any[]>([])
   const [addressLists, setAddressLists] = useState<any[]>([])
   const [digestRules, setDigestRules] = useState<any[]>([])
@@ -148,7 +178,6 @@ export default function SettingsPage() {
   const [digestEditing, setDigestEditing] = useState<any | null>(null)
   const [digestForm, setDigestForm] = useState({ name: '', interval: 60, channels: [] as string[], enabled: true })
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'channels' | 'noc' | 'snmp' | 'rules' | 'maintenance' | 'groups' | 'types' | 'users' | 'agents' | 'mibs' | 'audit' | 'api_keys'>('channels')
   const [sounds, setSounds] = useState<any[]>([])
   const [nocSettings, setNocSettings] = useState({ sound_url: '', popup: false, flash: false })
   const [soundUploading, setSoundUploading] = useState(false)
@@ -163,7 +192,6 @@ export default function SettingsPage() {
   const [deliveryLoading, setDeliveryLoading] = useState(false)
   const [deliverySearch, setDeliverySearch] = useState('')
   const [deliveryFilters, setDeliveryFilters] = useState({ channel_id: '', status: '', event_type: '', q: '', from: '', to: '' })
-  const [profileOpen, setProfileOpen] = useState(false)
   const [ruleOpen, setRuleOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
   const [userEditing, setUserEditing] = useState<any | null>(null)
@@ -173,7 +201,6 @@ export default function SettingsPage() {
   const [agentName, setAgentName] = useState('')
   const [agentMax, setAgentMax] = useState(0)
   const [agentToken, setAgentToken] = useState('')
-  const [mibs, setMibs] = useState<any[]>([])
   const [auditLogs, setAuditLogs] = useState<any[]>([])
   const [apiKeys, setApiKeys] = useState<any[]>([])
   const [apiKeyOpen, setApiKeyOpen] = useState(false)
@@ -188,14 +215,7 @@ export default function SettingsPage() {
   const [mwOpen, setMwOpen] = useState(false)
   const [globalHolidays, setGlobalHolidays] = useState('')
   const [mwForm, setMwForm] = useState({ name: '', scopeType: 'device', scopeID: '', scopeTag: '', starts: '', ends: '', reason: '' })
-  const [mibImporting, setMibImporting] = useState(false)
-  const [mibResult, setMibResult] = useState('')
-  const [mibError, setMibError] = useState('')
   const [testingChannel, setTestingChannel] = useState('')
-  const mibRef = useRef<HTMLInputElement>(null)
-  const sessionUser = getUser()
-  const isAdmin = sessionUser?.role === 'admin'
-  const isEditor = sessionUser?.role !== 'viewer'
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [channelForm, setChannelForm] = useState({
@@ -207,8 +227,6 @@ export default function SettingsPage() {
   const [telegramToken, setTelegramToken] = useState('')
   const [telegramChat, setTelegramChat] = useState('')
   const [channelEditing, setChannelEditing] = useState<NotificationChannel | null>(null)
-  const [profileForm, setProfileForm] = useState({ name: '', version: 'v2c', community: 'public', port: 161, user: '', security: 'authPriv', context: '', auth: 'SHA', authPass: '', priv: 'AES', privPass: '', isDefault: false })
-  const [profileEditing, setProfileEditing] = useState<SnmpProfile | null>(null)
   const [ruleMaps, setRuleMaps] = useState<any[]>([])
   const [ruleDevices, setRuleDevices] = useState<any[]>([])
   const [ruleForm, setRuleForm] = useState({
@@ -245,13 +263,12 @@ export default function SettingsPage() {
   const load = async () => {
     setLoading(true)
     try {
-      const [c, p, r, d, t, rf, pr, al, maps, devices] = await Promise.all([
+      const [c, p, r, d, t, pr, al, maps, devices] = await Promise.all([
         apiGet<NotificationChannel[]>('/notification-channels'),
         apiGet<SnmpProfile[]>('/snmp-profiles'),
         apiGet<any[]>('/alert-rules'),
         apiGet<any[]>('/digest-rules'),
         apiGet<any[]>('/device-types'),
-        apiGet<any>('/settings/snmp-refresh'),
         apiGet<any[]>('/probes'),
         apiGet<any[]>('/address-lists').catch(() => []),
         apiGet<any[]>('/maps').catch(() => []),
@@ -259,7 +276,6 @@ export default function SettingsPage() {
       ])
       setChannels(c); setProfiles(p); setRules(r); setDigestRules(d); setDeviceTypes(t); setProbes(pr); setAddressLists(al)
       setRuleMaps(maps); setRuleDevices(devices)
-      if (rf) setSnmpRefresh({ system_sec: rf.system_sec, interfaces_sec: rf.interfaces_sec, ips_sec: rf.ips_sec, arp_sec: rf.arp_sec, routes_sec: rf.routes_sec })
     } finally {
       setLoading(false)
     }
@@ -271,10 +287,6 @@ export default function SettingsPage() {
     apiGet<Agent[]>('/agents').then(setAgents).catch(() => {})
     apiGet<any[]>('/api-keys').then(setApiKeys).catch(() => {})
   }, [isAdmin])
-
-  useEffect(() => {
-    apiGet<any[]>('/mibs').then(setMibs).catch(() => {})
-  }, [])
 
   useEffect(() => {
     if (tab !== 'noc') return
@@ -450,14 +462,6 @@ export default function SettingsPage() {
     } catch (e) { setError((e as Error).message) } finally { setSaving(false) }
   }
 
-  const saveSNMPRefresh = async () => {
-    setSaving(true); setError('')
-    try {
-      const saved = await apiSend<any>('/settings/snmp-refresh', 'PUT', snmpRefresh)
-      setSnmpRefresh(saved)
-    } catch (e) { setError((e as Error).message) } finally { setSaving(false) }
-  }
-
   const toggleChannel = async (channel: NotificationChannel) => {
     await apiSend(`/notification-channels/${channel.id}`, 'PUT', { is_enabled: !channel.is_enabled })
     await load()
@@ -476,55 +480,6 @@ export default function SettingsPage() {
     } catch (e) {
       alert((e as Error).message)
     }
-  }
-
-  const openProfileModal = (profile?: SnmpProfile) => {
-    setError('')
-    setProfileEditing(profile || null)
-    setProfileForm(profile
-      ? { name: profile.name, version: profile.version, community: profile.community, port: profile.port,
-          user: profile.v3_username || '', security: profile.v3_security_level || 'authPriv',
-          context: profile.v3_context_name || '', auth: profile.v3_auth_protocol || 'SHA', authPass: '',
-          priv: profile.v3_priv_protocol || 'AES', privPass: '', isDefault: !!profile.is_default }
-      : { name: '', version: 'v2c', community: 'public', port: 161, user: '', security: 'authPriv', context: '', auth: 'SHA', authPass: '', priv: 'AES', privPass: '', isDefault: false })
-    setProfileOpen(true)
-  }
-
-  const saveProfile = async () => {
-    setError(''); setSaving(true)
-    try {
-      const payload = {
-        name: profileForm.name, version: profileForm.version, community: profileForm.community, port: profileForm.port,
-        v3_username: profileForm.user,
-        v3_security_level: profileForm.version === 'v3' ? profileForm.security : '',
-        v3_context_name: profileForm.version === 'v3' ? profileForm.context : '',
-        v3_auth_protocol: profileForm.auth, v3_auth_pass: profileForm.authPass,
-        v3_priv_protocol: profileForm.priv, v3_priv_pass: profileForm.privPass,
-        is_default: profileForm.isDefault,
-      }
-      if (profileEditing) await apiSend(`/snmp-profiles/${profileEditing.id}`, 'PUT', payload)
-      else await apiSend('/snmp-profiles', 'POST', payload)
-      setProfileOpen(false); setProfileEditing(null); await load()
-    } catch (e) { setError((e as Error).message) } finally { setSaving(false) }
-  }
-
-  const deleteProfile = async (profile: SnmpProfile) => {
-    if (!await confirmAction(`¿Eliminar el perfil SNMP "${profile.name}"? Los dispositivos que lo usen quedarán sin perfil.`)) return
-    await apiSend(`/snmp-profiles/${profile.id}`, 'DELETE')
-    await load()
-  }
-
-  const toggleProfileDefault = async (profile: SnmpProfile) => {
-    setError('')
-    try {
-      await apiSend(`/snmp-profiles/${profile.id}`, 'PUT', {
-        name: profile.name, version: profile.version, port: profile.port, community: profile.community,
-        v3_username: profile.v3_username || '', v3_security_level: profile.v3_security_level || '',
-        v3_auth_protocol: profile.v3_auth_protocol || '', v3_priv_protocol: profile.v3_priv_protocol || '',
-        v3_context_name: profile.v3_context_name || '', is_default: !profile.is_default,
-      })
-      await load()
-    } catch (e) { setError((e as Error).message) }
   }
 
   const openRuleModal = (rule?: any) => {
@@ -1017,42 +972,47 @@ export default function SettingsPage() {
     setAgents(await apiGet<Agent[]>('/agents'))
   }
 
-  const importMIB = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files || [])
-    event.target.value = ''
-    if (!files.length) return
-    setMibError(''); setMibResult(''); setMibImporting(true)
-    try {
-      const modules = await Promise.all(files.map(async file => ({
-        module: file.name.replace(/\.(mib|txt|my)$/i, ''),
-        content: await file.text(),
-      })))
-      const data = await apiSend<{ modules: Record<string, number> }>('/mibs/import-batch', 'POST', { modules })
-      const total = Object.values(data.modules).reduce((a, b) => a + b, 0)
-      setMibResult(`${Object.keys(data.modules).length} módulos · ${total} objetos importados`)
-      setMibs(await apiGet<any[]>('/mibs'))
-    } catch (e) {
-      setMibError((e as Error).message)
-    } finally {
-      setMibImporting(false)
-    }
-  }
+  const settingsNav = [
+    {
+      title: 'Avisos',
+      items: [
+        { tab: 'channels' as SettingsTab, label: 'Canales', icon: <Bell size={15} />, count: channels.length },
+        { tab: 'rules' as SettingsTab, label: 'Reglas de alerta', icon: <SlidersHorizontal size={15} />, count: rules.length },
+        { tab: 'maintenance' as SettingsTab, label: 'Mantenimiento', icon: <Pause size={15} />, count: maintenanceWindows.length },
+        { tab: 'noc' as SettingsTab, label: 'NOC y sonidos', icon: <BellRing size={15} /> },
+      ],
+    },
+    {
+      title: 'Inventario',
+      items: [
+        { tab: 'types' as SettingsTab, label: 'Tipos de dispositivo', icon: <Server size={15} />, count: deviceTypes.length },
+        { tab: 'agents' as SettingsTab, label: 'Agentes remotos', icon: <Radio size={15} />, count: agents.length },
+      ],
+    },
+    {
+      title: 'Acceso y seguridad',
+      items: [
+        { tab: 'users' as SettingsTab, label: 'Usuarios', icon: <UserRound size={15} />, count: users.length },
+        { tab: 'groups' as SettingsTab, label: 'Grupos', icon: <Shield size={15} />, count: groups.length },
+        { tab: 'api_keys' as SettingsTab, label: 'API keys', icon: <KeyRound size={15} />, count: apiKeys.length },
+        { tab: 'audit' as SettingsTab, label: 'Auditoría', icon: <ScrollText size={15} /> },
+      ],
+    },
+  ]
+    .map(group => ({ ...group, items: group.items.filter(item => allowedTabs.includes(item.tab)) }))
+    .filter(group => group.items.length > 0)
 
-  const deleteMIB = async (module: string) => {
-    if (!await confirmAction(`¿Eliminar el módulo MIB ${module}?`)) return
-    await apiSend(`/mibs/${encodeURIComponent(module)}`, 'DELETE')
-    setMibs(await apiGet<any[]>('/mibs'))
-  }
+  const meta = SETTINGS_META[tab]
 
   if (loading) return <div className="page-center"><Spinner /></div>
 
   return (
-    <div className="page">
+    <div className="page settings-page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">Configuración</span>
-          <h1>Ajustes y avisos</h1>
-          <p className="page-subtitle">Canales de notificación, credenciales SNMP y reglas de escalado.</p>
+          <span className="eyebrow">{meta.eyebrow}</span>
+          <h1>{meta.title}</h1>
+          <p className="page-subtitle">{meta.subtitle}</p>
         </div>
         <div className="page-head-actions">
           {tab === 'rules' && isEditor && <Button variant="secondary" onClick={() => openRuleModal()}><Bell size={15} /> Nueva regla</Button>}
@@ -1060,20 +1020,22 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="segmented page-segmented">
-        <button className={tab === 'channels' ? 'active' : ''} onClick={() => setTab('channels')}><Bell size={15} /> Canales <span>{channels.length}</span></button>
-        <button className={tab === 'noc' ? 'active' : ''} onClick={() => setTab('noc')}><BellRing size={15} /> NOC y sonidos</button>
-        <button className={tab === 'snmp' ? 'active' : ''} onClick={() => setTab('snmp')}><KeyRound size={15} /> Perfiles SNMP <span>{profiles.length}</span></button>
-        <button className={tab === 'rules' ? 'active' : ''} onClick={() => setTab('rules')}><SlidersHorizontal size={15} /> Reglas <span>{rules.length}</span></button>
-        {isEditor && <button className={tab === 'maintenance' ? 'active' : ''} onClick={() => setTab('maintenance')}><Pause size={15} /> Mantenimiento <span>{maintenanceWindows.length}</span></button>}
-        {isAdmin && <button className={tab === 'groups' ? 'active' : ''} onClick={() => setTab('groups')}><UserRound size={15} /> Grupos <span>{groups.length}</span></button>}
-        {isAdmin && <button className={tab === 'types' ? 'active' : ''} onClick={() => setTab('types')}><Server size={15} /> Tipos <span>{deviceTypes.length}</span></button>}
-        {isAdmin && <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><UserRound size={15} /> Usuarios <span>{users.length}</span></button>}
-        {isAdmin && <button className={tab === 'agents' ? 'active' : ''} onClick={() => setTab('agents')}><Server size={15} /> Agentes <span>{agents.length}</span></button>}
-        <button className={tab === 'mibs' ? 'active' : ''} onClick={() => setTab('mibs')}><BookOpen size={15} /> MIBs <span>{mibs.length}</span></button>
-        {isAdmin && <button className={tab === 'api_keys' ? 'active' : ''} onClick={() => setTab('api_keys')}><KeyRound size={15} /> API keys <span>{apiKeys.length}</span></button>}
-        {isAdmin && <button className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}><ScrollText size={15} /> Auditoría</button>}
-      </div>
+      <div className="settings-workspace">
+        <aside className="settings-nav">
+          {settingsNav.map(group => (
+            <div className="settings-nav-group" key={group.title}>
+              <div className="settings-nav-title">{group.title}</div>
+              {group.items.map(item => (
+                <Link key={item.tab} to={`/settings/${item.tab}`} className={`settings-nav-link ${tab === item.tab ? 'active' : ''}`}>
+                  {item.icon}
+                  <span>{item.label}</span>
+                  {item.count != null && <em>{item.count}</em>}
+                </Link>
+              ))}
+            </div>
+          ))}
+        </aside>
+        <div className="settings-content">
 
       {tab === 'channels' && (
         <>
@@ -1208,42 +1170,6 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab === 'snmp' && (
-        <div className="settings-grid">
-          <div className="settings-card" style={{ gridColumn: '1 / -1' }}>
-            <div className="settings-icon purple"><Shield size={17} /></div>
-            <div className="settings-card-main">
-              <div className="settings-card-title"><b>Refresco SNMP global</b></div>
-              <span className="settings-type">Los dispositivos sin intervalos propios heredan estos valores. `0` = solo manual.</span>
-              <div className="form-grid two" style={{ marginTop: 8 }}>
-                <Field label="Sistema (s)"><input className="input" type="number" min={0} max={86400} value={snmpRefresh.system_sec} onChange={e => setSnmpRefresh({ ...snmpRefresh, system_sec: Number(e.target.value) })} /></Field>
-                <Field label="Interfaces (s)"><input className="input" type="number" min={0} max={86400} value={snmpRefresh.interfaces_sec} onChange={e => setSnmpRefresh({ ...snmpRefresh, interfaces_sec: Number(e.target.value) })} /></Field>
-                <Field label="IPs (s)"><input className="input" type="number" min={0} max={86400} value={snmpRefresh.ips_sec} onChange={e => setSnmpRefresh({ ...snmpRefresh, ips_sec: Number(e.target.value) })} /></Field>
-                <Field label="ARP (s)"><input className="input" type="number" min={0} max={86400} value={snmpRefresh.arp_sec} onChange={e => setSnmpRefresh({ ...snmpRefresh, arp_sec: Number(e.target.value) })} /></Field>
-                <Field label="Rutas (s)"><input className="input" type="number" min={0} max={86400} value={snmpRefresh.routes_sec} onChange={e => setSnmpRefresh({ ...snmpRefresh, routes_sec: Number(e.target.value) })} /></Field>
-              </div>
-              <div className="settings-card-actions">{isEditor && <Button variant="primary" size="sm" onClick={saveSNMPRefresh} disabled={saving}>Guardar intervalos</Button>}</div>
-            </div>
-          </div>
-          {profiles.map(p => (
-            <div className="settings-card" key={p.id}>
-              <div className="settings-icon purple"><Shield size={17} /></div>
-              <div className="settings-card-main">
-                <div className="settings-card-title"><b>{p.name}</b>{p.is_default && <span className="builtin-pill">default</span>}</div>
-                <span className="settings-type">{p.version} · puerto {p.port} · timeout {p.timeout_ms} ms</span>
-                <code>community: {p.version === 'v3' ? `user ${p.v3_username} (${p.v3_security_level})` : p.community}</code>
-                {isAdmin && <div className="settings-card-actions">
-                  <Button variant="secondary" size="sm" onClick={() => toggleProfileDefault(p)}>{p.is_default ? 'Quitar predeterminado' : 'Marcar predeterminado'}</Button>
-                  <Button variant="secondary" size="sm" onClick={() => openProfileModal(p)}><Pencil size={13} /> Editar</Button>
-                  <Button variant="danger" size="sm" onClick={() => deleteProfile(p)}><Trash2 size={13} /></Button>
-                </div>}
-              </div>
-            </div>
-          ))}
-          {isAdmin && <button className="settings-card add-card" onClick={() => openProfileModal()}><Plus size={18} /><span>Nuevo perfil SNMP</span></button>}
-        </div>
-      )}
-
       {tab === 'groups' && isAdmin && (
         <div className="rules-list">
           <div className="table-toolbar">
@@ -1328,26 +1254,6 @@ export default function SettingsPage() {
             </div>
           ))}
           {!agents.length && <EmptyState title="Sin agentes" message="Crea un agente para monitorizar sedes remotas tras NAT o VPN." icon={<Server size={24} />} />}
-        </div>
-      )}
-
-      {tab === 'mibs' && (
-        <div className="rules-list">
-          <div className="table-toolbar">
-            <span className="muted small">Catálogo MIB para traducir OIDs en SNMP Walk. Si el MIB importa otros módulos (IMPORTS), selecciónalos también en el mismo lote.</span>
-            {isEditor && <Button variant="primary" size="sm" onClick={() => mibRef.current?.click()} disabled={mibImporting}><BookOpen size={14} /> {mibImporting ? 'Importando…' : 'Importar MIB'}</Button>}
-            <input ref={mibRef} type="file" multiple accept=".mib,.txt,.my,text/plain" hidden onChange={importMIB} />
-          </div>
-          {mibError && <div className="form-error"><AlertTriangle size={14} /> {mibError}</div>}
-          {mibResult && <div className="mib-result"><Check size={14} /> {mibResult}</div>}
-          {mibs.map(m => (
-            <div className="rule-row" key={m.module}>
-              <div className="settings-icon"><BookOpen size={17} /></div>
-              <div className="rule-main"><b>{m.module}</b><span>{m.objects} objetos · {m.imported_at ? new Date(m.imported_at).toLocaleString('es-ES') : ''}</span></div>
-              {isEditor && <Button variant="danger" size="sm" onClick={() => deleteMIB(m.module)}><Trash2 size={13} /></Button>}
-            </div>
-          ))}
-          {!mibs.length && <EmptyState title="Sin MIBs" message="Importa una MIB para ver nombres de OID en el SNMP Walk y en el catálogo." icon={<BookOpen size={24} />} />}
         </div>
       )}
 
@@ -1465,6 +1371,8 @@ export default function SettingsPage() {
           {!digestRules.length && <EmptyState title="Sin resúmenes" message="Programa un resumen periódico de incidencias." icon={<Mail size={24} />} />}
         </div>
       )}
+        </div>
+      </div>
 
       <Modal open={channelOpen} onClose={() => { setChannelOpen(false); setChannelEditing(null) }} title={channelEditing ? 'Editar canal de aviso' : 'Nuevo canal de aviso'} subtitle="Telegram, Email, Webhook, Slack, Discord, Teams, ntfy, Syslog, PagerDuty, Opsgenie o SMS." width={620} footer={<><Button variant="ghost" onClick={() => { setChannelOpen(false); setChannelEditing(null) }}>Cancelar</Button><Button variant="primary" onClick={saveChannel} disabled={saving}>{saving ? 'Guardando…' : channelEditing ? 'Guardar cambios' : 'Crear canal'}</Button></>}>
         <div className="form-grid two">
@@ -1533,37 +1441,6 @@ export default function SettingsPage() {
             <p className="field-hint">Uso: cabecera <code>X-API-Key: {apiKeyToken.slice(0, 12)}…</code></p>
           </div>
         )}
-        {error && <div className="form-error">{error}</div>}
-      </Modal>
-
-      <Modal open={profileOpen} onClose={() => { setProfileOpen(false); setProfileEditing(null) }} title={profileEditing ? 'Editar perfil SNMP' : 'Nuevo perfil SNMP'} subtitle="Credenciales SNMP v1, v2c o v3. Deja las contraseñas vacías para conservarlas." width={620} footer={<><Button variant="ghost" onClick={() => { setProfileOpen(false); setProfileEditing(null) }}>Cancelar</Button><Button variant="primary" onClick={saveProfile} disabled={saving}>{saving ? 'Guardando…' : profileEditing ? 'Guardar cambios' : 'Crear perfil'}</Button></>}>
-        <div className="form-grid two">
-          <Field label="Nombre"><input className="input" value={profileForm.name} onChange={e => setProfileForm({ ...profileForm, name: e.target.value })} placeholder="Cisco IOS v2c" /></Field>
-          <Field label="Versión"><select className="input" value={profileForm.version} onChange={e => setProfileForm({ ...profileForm, version: e.target.value })}><option value="v1">SNMP v1</option><option value="v2c">SNMP v2c</option><option value="v3">SNMP v3</option></select></Field>
-          <Field label="Puerto"><input className="input" type="number" value={profileForm.port} onChange={e => setProfileForm({ ...profileForm, port: Number(e.target.value) })} /></Field>
-          {profileForm.version !== 'v3' ? (
-            <Field label="Community"><input className="input mono" value={profileForm.community} onChange={e => setProfileForm({ ...profileForm, community: e.target.value })} /></Field>
-          ) : (
-            <Field label="Usuario v3"><input className="input" value={profileForm.user} onChange={e => setProfileForm({ ...profileForm, user: e.target.value })} /></Field>
-          )}
-        </div>
-        {profileForm.version === 'v3' && (
-          <div className="form-grid two">
-            <Field label="Nivel de seguridad v3">
-              <select className="input" value={profileForm.security} onChange={e => setProfileForm({ ...profileForm, security: e.target.value })}>
-                <option value="authPriv">authPriv (autenticación + cifrado)</option>
-                <option value="authNoPriv">authNoPriv (solo autenticación)</option>
-                <option value="noAuthNoPriv">noAuthNoPriv (sin autenticación)</option>
-              </select>
-            </Field>
-            <Field label="Contexto v3" hint="Vacío por defecto."><input className="input mono" value={profileForm.context} onChange={e => setProfileForm({ ...profileForm, context: e.target.value })} /></Field>
-            <Field label="Auth"><select className="input" value={profileForm.auth} onChange={e => setProfileForm({ ...profileForm, auth: e.target.value })}><option>SHA</option><option>MD5</option><option>SHA256</option><option>SHA512</option></select></Field>
-            <Field label="Auth password"><input className="input" type="password" value={profileForm.authPass} onChange={e => setProfileForm({ ...profileForm, authPass: e.target.value })} /></Field>
-            <Field label="Priv"><select className="input" value={profileForm.priv} onChange={e => setProfileForm({ ...profileForm, priv: e.target.value })}><option>AES</option><option>DES</option><option>AES256</option></select></Field>
-            <Field label="Priv password"><input className="input" type="password" value={profileForm.privPass} onChange={e => setProfileForm({ ...profileForm, privPass: e.target.value })} /></Field>
-          </div>
-        )}
-        <label className="check-label"><input type="checkbox" checked={profileForm.isDefault} onChange={e => setProfileForm({ ...profileForm, isDefault: e.target.checked })} /> Perfil SNMP predeterminado</label>
         {error && <div className="form-error">{error}</div>}
       </Modal>
 

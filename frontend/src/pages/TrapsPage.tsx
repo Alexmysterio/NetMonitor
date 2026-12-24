@@ -219,7 +219,7 @@ export default function TrapsPage() {
           <div className="table-card">
             <div className="table-toolbar">
               <div className="search-box" style={{ maxWidth: 360 }}><Search size={14} /><input value={mibQuery} onChange={e => setMibQuery(e.target.value)} placeholder="Buscar nombre, OID o módulo…" /></div>
-              <span className="muted small">Importa MIBs desde Ajustes → MIBs para decodificar nombres y varbinds.</span>
+              <span className="muted small">Importa MIBs desde <b>SNMP y MIBs → Catálogo MIB</b> para decodificar nombres y varbinds.</span>
             </div>
             <div className="data-table mib-notifications-table">
               <div className="data-row head"><span>Módulo</span><span>Notificación</span><span>OID</span><span>Objetos</span></div>

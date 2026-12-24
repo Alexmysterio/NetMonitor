@@ -40,6 +40,8 @@
 - Popups NOC verdes para recuperaciones, tráfico de enlaces persistente y textos de sonda simplificados.
 - Sonda Ping por defecto con timeout de 3000 ms (migración 013).
 - Renovación visual global: barra lateral oscura tipo NOC, topbar con estado en directo, nueva jerarquía tipográfica, tarjetas, tablas y modales refinados, pantalla de acceso renovada e icono de aplicación (favicon).
+- Mapa de red renovado: nodos con icono en bandeja y acento por tipo de dispositivo, enlaces con etiquetas por nivel de tráfico, zonas y textos pulidos, controles de zoom recolocados, cabecera con contadores y ajustes del mapa organizados por secciones.
+- Menú e interfaz reorganizados: secciones Operación, Red y SNMP y Administración; Ajustes dividido en pantallas por dominio (Avisos, Inventario y Acceso y seguridad) con navegación lateral agrupada; el catálogo MIB pasa a la nueva página SNMP y MIBs junto con los perfiles SNMP y el refresco global.
 
 ### Limitaciones conocidas
 

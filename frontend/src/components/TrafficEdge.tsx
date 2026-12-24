@@ -51,7 +51,8 @@ function TrafficEdge({ id, data, selected, sourceX, sourceY, targetX, targetY, s
 
   return (
     <>
-      <path d={path} fill="none" stroke={color} strokeOpacity={selected ? 0.16 : 0.08} strokeWidth={width * 5} strokeLinecap="round" />
+      <path d={path} fill="none" stroke="#ffffff" strokeOpacity={0.55} strokeWidth={width + 2.4} strokeLinecap="round" />
+      <path d={path} fill="none" stroke={color} strokeOpacity={selected ? 0.18 : 0.085} strokeWidth={width * 5} strokeLinecap="round" />
       <BaseEdge
         id={id}
         path={path}
@@ -61,13 +62,14 @@ function TrafficEdge({ id, data, selected, sourceX, sourceY, targetX, targetY, s
           strokeDasharray: down || link.dashed ? '7 5' : undefined,
           animation: down ? 'dashmove 1.2s linear infinite' : undefined,
           transition: 'stroke .35s ease, stroke-width .2s ease',
+          strokeLinecap: 'round',
         }}
       />
       <path d={path} fill="none" stroke="transparent" strokeWidth={20} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} style={{ cursor: 'pointer' }} />
       {showLabel && (
         <EdgeLabelRenderer>
           <div
-            className={`edge-pill ${selected ? 'selected' : ''} ${down ? 'down' : ''}`}
+            className={`edge-pill ${level} ${selected ? 'selected' : ''} ${down ? 'down' : ''}`}
             style={{ transform: `translate(-50%, -100%) translate(${labelX}px, ${labelY - 12}px)` }}
             onMouseEnter={() => setHover(true)}
             onMouseLeave={() => setHover(false)}

@@ -1,4 +1,4 @@
-import { memo, useRef } from 'react'
+import { memo, useRef, type CSSProperties } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import type { CanvasElement } from '../types'
 import { canonicalStatus, statusClass } from '../ui'
@@ -41,9 +41,15 @@ function ShapeNode({ data, selected }: NodeProps<Node<ShapeNodeData>>) {
   const rootCause = element.device?.root_cause
   const circle = element.shape === 'circle' || element.shape === 'diamond' || element.shape === 'hexagon'
   const compact = element.width < 180 || element.height < 110
+  const customColor = String((element.custom_style as Record<string, unknown> | undefined)?.color || '').trim()
+  const hasAccent = /^#([0-9a-f]{3,8})$/i.test(customColor) || /^(rgb|hsl)a?\(/i.test(customColor)
+  const nodeStyle: CSSProperties = {
+    transform: `rotate(${Number(element.rotation || 0)}deg)`,
+    ...(hasAccent ? ({ '--node-accent': customColor } as CSSProperties) : {}),
+  }
 
   return (
-    <div className={`shape-node ${statusClass(status)} shape-${element.shape} ${selected ? 'selected' : ''} ${circle ? 'is-round' : ''} ${compact ? 'is-compact' : ''}`} style={{ transform: `rotate(${Number(element.rotation || 0)}deg)` }} onDoubleClick={e => {
+    <div className={`shape-node ${statusClass(status)} shape-${element.shape} ${selected ? 'selected' : ''} ${circle ? 'is-round' : ''} ${compact ? 'is-compact' : ''}`} style={nodeStyle} onDoubleClick={e => {
       if (isSubmap && element.target_submap_id && openSubmap) {
         e.stopPropagation()
         openSubmap(element.target_submap_id)

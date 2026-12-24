@@ -4,11 +4,10 @@ import {
   Activity,
   AlertTriangle,
   Bell,
+  BookOpen,
   Boxes,
   Check,
   CheckCircle2,
-  CircleDot,
-  Cpu,
   Database,
   FileText,
   Info,
@@ -23,14 +22,12 @@ import {
   Radio,
   Router as RouterIcon,
   Search,
-  Settings,
   ShieldAlert,
   Siren,
   SlidersHorizontal,
   Upload,
   Volume2,
   VolumeX,
-  Wifi,
   X,
 } from 'lucide-react'
 import { apiGet, apiSend, clearSession, getToken, getUser } from '../api'
@@ -183,15 +180,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     switch (location.pathname) {
       case '/devices': return 'Inventario de dispositivos'
       case '/outages': return 'Caídas e incidencias'
-      case '/probes': return 'Motor de monitorización'
-      case '/networks': return 'Redes y listas'
+      case '/probes': return 'Sondas y funciones'
+      case '/networks': return 'Descubrimiento y listas'
       case '/panels': return 'Paneles NOC'
       case '/history': return 'Histórico global'
+      case '/snmp': return 'SNMP y MIBs'
       case '/routeros': return 'Gestión RouterOS'
       case '/traps': return 'Traps SNMP'
       case '/reports': return 'Informes avanzados'
       case '/imports': return 'Importar desde The Dude'
-      default: return 'Ajustes y avisos'
+      default: return location.pathname.startsWith('/settings') ? 'Ajustes' : 'NetMonitor'
     }
   }
 
@@ -255,35 +253,41 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <Link to="/probes" className={`side-link ${activeNav('/probes') ? 'active' : ''}`}>
             <Activity size={17} /><span>Sondas y funciones</span>
           </Link>
-          <Link to="/networks" className={`side-link ${activeNav('/networks') ? 'active' : ''}`}>
-            <Radar size={17} /><span>Redes y listas</span>
-          </Link>
           <Link to="/panels" className={`side-link ${activeNav('/panels') ? 'active' : ''}`}>
             <LayoutDashboard size={17} /><span>Paneles NOC</span>
           </Link>
           <Link to="/history" className={`side-link ${activeNav('/history') ? 'active' : ''}`}>
             <LineChart size={17} /><span>Histórico global</span>
           </Link>
-          <div className="side-section-title" style={{ marginTop: 18 }}><span>Gestión</span></div>
+          <Link to="/reports" className={`side-link ${activeNav('/reports') ? 'active' : ''}`}>
+            <FileText size={17} /><span>Informes avanzados</span>
+          </Link>
+
+          <div className="side-section-title" style={{ marginTop: 18 }}><span>Red y SNMP</span></div>
+          <Link to="/networks" className={`side-link ${activeNav('/networks') ? 'active' : ''}`}>
+            <Radar size={17} /><span>Descubrimiento y listas</span>
+          </Link>
           <Link to="/traps" className={`side-link ${activeNav('/traps') ? 'active' : ''}`}>
             <Siren size={17} /><span>Traps SNMP</span>
           </Link>
-          <Link to="/reports" className={`side-link ${activeNav('/reports') ? 'active' : ''}`}>
-            <FileText size={17} /><span>Informes avanzados</span>
+          <Link to="/snmp" className={`side-link ${activeNav('/snmp') ? 'active' : ''}`}>
+            <BookOpen size={17} /><span>SNMP y MIBs</span>
+          </Link>
+          {user?.role === 'admin' && (
+            <Link to="/routeros" className={`side-link ${activeNav('/routeros') ? 'active' : ''}`}>
+              <RouterIcon size={17} /><span>RouterOS</span>
+            </Link>
+          )}
+
+          <div className="side-section-title" style={{ marginTop: 18 }}><span>Administración</span></div>
+          <Link to="/settings/channels" className={`side-link ${location.pathname.startsWith('/settings') ? 'active' : ''}`}>
+            <SlidersHorizontal size={17} /><span>Ajustes</span>
           </Link>
           {user?.role === 'admin' && (
             <Link to="/imports" className={`side-link ${activeNav('/imports') ? 'active' : ''}`}>
               <Database size={17} /><span>Importar The Dude</span>
             </Link>
           )}
-          {user?.role === 'admin' && (
-            <Link to="/routeros" className={`side-link ${activeNav('/routeros') ? 'active' : ''}`}>
-              <RouterIcon size={17} /><span>RouterOS</span>
-            </Link>
-          )}
-          <Link to="/settings" className={`side-link ${activeNav('/settings') ? 'active' : ''}`}>
-            <SlidersHorizontal size={17} /><span>Ajustes y avisos</span>
-          </Link>
         </nav>
 
         <div className="sidebar-spacer" />

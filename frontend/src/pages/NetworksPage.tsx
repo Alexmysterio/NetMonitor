@@ -253,8 +253,8 @@ export default function NetworksPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">Descubrimiento y direcciones</span>
-          <h1>Redes y listas</h1>
+          <span className="eyebrow">Red y direcciones</span>
+          <h1>Descubrimiento y listas</h1>
           <p className="page-subtitle">Descubrimiento programado, desde agentes remotos y listas de IP/CIDR reutilizables.</p>
         </div>
         <div className="page-head-actions">

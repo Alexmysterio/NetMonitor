@@ -15,7 +15,6 @@ import {
   type Edge,
   type Node,
 } from '@xyflow/react'
-import '@xyflow/react/dist/style.css'
 import dagre from '@dagrejs/dagre'
 import { toPng, toSvg } from 'html-to-image'
 import { jsPDF } from 'jspdf'
@@ -575,6 +574,8 @@ function MapView() {
 
   const summary = data?.summary
   const breadcrumbs = data?.breadcrumbs || []
+  const elementCount = (data?.elements || []).filter(e => e.element_type !== 'zone' && e.element_type !== 'text_label').length
+  const linkCount = data?.links?.length ?? 0
 
   if (loading && !data) {
     return <div className="page-center"><Spinner label="Cargando lienzo" /></div>
@@ -585,7 +586,7 @@ function MapView() {
   if (!data) return null
 
   return (
-    <div className={`map-page ${noc ? 'noc' : ''}`}>
+    <div className={`map-page ${noc ? 'noc' : ''} ${design ? 'is-editing' : ''}`}>
       <div className="map-main">
         <div className="map-header">
           <div className="map-title-wrap">
@@ -607,7 +608,13 @@ function MapView() {
                 <span className="violet"><i />{summary?.unreachable ?? 0}</span>
               </div>
             </div>
-            <p>{data.map.description || 'Sin descripción. Usa el modo edición para organizar los elementos.'}</p>
+            <div className="map-header-meta">
+              <p>{data.map.description || 'Sin descripción. Usa el modo edición para organizar los elementos.'}</p>
+              <div className="map-header-counts">
+                <span>{elementCount} nodos</span>
+                <span>{linkCount} enlaces</span>
+              </div>
+            </div>
           </div>
           <div className="map-actions">
             {canEdit && <Button variant={design ? 'dark' : 'secondary'} size="sm" onClick={() => setDesign(!design)}>
@@ -626,6 +633,7 @@ function MapView() {
                 </Button>
               </>
             )}
+            <span className="map-actions-divider" />
             <IconButton label={showSnmpTraffic ? 'Ocultar tráfico SNMP' : 'Mostrar tráfico SNMP'} onClick={() => setShowSnmpTraffic(!showSnmpTraffic)} className={showSnmpTraffic ? 'is-on' : ''}><Activity size={16} /></IconButton>
             {canEdit && <IconButton label="Ajustes del mapa" onClick={openMapSettings}><Settings size={16} /></IconButton>}
             <IconButton label="Centrar mapa" onClick={() => fitView({ padding: 0.18, maxZoom: 1.05, duration: 400 })}><Crosshair size={16} /></IconButton>
@@ -733,6 +741,10 @@ function MapView() {
           </TrafficLabelsContext.Provider>
           </div>
 
+          {design && !noc && (
+            <div className="canvas-edit-chip"><Unlock size={12} /> Modo edición <span>·</span> Arrastra nodos y conecta desde los puntos</div>
+          )}
+
           {data.elements?.length === 0 && (
             <div className="canvas-empty">
               <EmptyState icon={<Wifi size={26} />} title="Lienzo vacío" message="Activa el modo edición y añade tu primer dispositivo o submapa." />
@@ -789,61 +801,84 @@ function MapView() {
           <Button variant="ghost" onClick={() => setMapSettingsOpen(false)}>Cancelar</Button>
           <Button variant="primary" onClick={saveMapSettings} disabled={saving}>{saving ? 'Guardando…' : 'Guardar ajustes'}</Button>
         </>}>
-        <div className="form-grid two">
-          <Field label="Nombre"><input className="input" value={mapForm.name} onChange={e => setMapForm({ ...mapForm, name: e.target.value })} /></Field>
-          <Field label="Color de fondo"><input className="input color-input" type="color" value={mapForm.background_color} onChange={e => setMapForm({ ...mapForm, background_color: e.target.value })} /></Field>
-          <Field label="Tamaño de cuadrícula"><input className="input" type="number" min={4} max={100} value={mapForm.grid_size} onChange={e => setMapForm({ ...mapForm, grid_size: Number(e.target.value) })} /></Field>
-          <Field label="Forma por defecto">
-            <select className="input" value={mapForm.default_device_shape} onChange={e => setMapForm({ ...mapForm, default_device_shape: e.target.value })}>
-              <option value="circle">Círculo</option>
-              <option value="rounded_rect">Rectángulo</option>
-              <option value="square">Cuadrado</option>
-              <option value="pill">Cápsula</option>
-              <option value="diamond">Rombo</option>
-              <option value="hexagon">Hexágono</option>
-            </select>
+        <div className="modal-section">
+          <div className="modal-section-head">
+            <span className="modal-section-icon"><Settings size={15} /></span>
+            <div><b>Identidad y apariencia</b><span>Nombre, fondo, forma por defecto y cuadrícula del lienzo.</span></div>
+          </div>
+          <div className="form-grid two">
+            <Field label="Nombre"><input className="input" value={mapForm.name} onChange={e => setMapForm({ ...mapForm, name: e.target.value })} /></Field>
+            <Field label="Color de fondo"><input className="input color-input" type="color" value={mapForm.background_color} onChange={e => setMapForm({ ...mapForm, background_color: e.target.value })} /></Field>
+            <Field label="Forma por defecto">
+              <select className="input" value={mapForm.default_device_shape} onChange={e => setMapForm({ ...mapForm, default_device_shape: e.target.value })}>
+                <option value="circle">Círculo</option>
+                <option value="rounded_rect">Rectángulo</option>
+                <option value="square">Cuadrado</option>
+                <option value="pill">Cápsula</option>
+                <option value="diamond">Rombo</option>
+                <option value="hexagon">Hexágono</option>
+              </select>
+            </Field>
+            <Field label="Tamaño de cuadrícula"><input className="input" type="number" min={4} max={100} value={mapForm.grid_size} onChange={e => setMapForm({ ...mapForm, grid_size: Number(e.target.value) })} /></Field>
+          </div>
+          <div className="check-row">
+            <label className="check-label"><input type="checkbox" checked={mapForm.grid_enabled} onChange={e => setMapForm({ ...mapForm, grid_enabled: e.target.checked })} /> Mostrar cuadrícula</label>
+            <label className="check-label"><input type="checkbox" checked={mapForm.snap_to_grid} onChange={e => setMapForm({ ...mapForm, snap_to_grid: e.target.checked })} /> Ajustar a cuadrícula</label>
+          </div>
+          <Field label="Descripción"><textarea className="input textarea" rows={2} value={mapForm.description} onChange={e => setMapForm({ ...mapForm, description: e.target.value })} /></Field>
+        </div>
+
+        <div className="modal-section">
+          <div className="modal-section-head">
+            <span className="modal-section-icon"><ImageIcon size={15} /></span>
+            <div><b>Imagen de fondo</b><span>Plano o esquema de la sede bajo los nodos del mapa.</span></div>
+          </div>
+          <div className="background-picker">
+            <div className="background-preview" style={{ backgroundImage: mapForm.background_image ? `url(${mapForm.background_image})` : undefined }}>
+              {!mapForm.background_image && <ImageIcon size={26} />}
+            </div>
+            <div className="background-actions">
+              <label className={`btn btn-secondary btn-sm ${backgroundUploading ? 'disabled' : ''}`}>
+                <Upload size={14} /> {backgroundUploading ? 'Subiendo…' : 'Subir imagen'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                  disabled={backgroundUploading}
+                  onChange={e => { void uploadBackground(e.target.files?.[0] || null); e.target.value = '' }}
+                />
+              </label>
+              {mapForm.background_image && (
+                <Button variant="danger" size="sm" onClick={() => setMapForm({ ...mapForm, background_image: '' })}><Trash2 size={14} /> Quitar</Button>
+              )}
+              <span className="muted small">PNG, JPG o WebP hasta 12 MB. Se sirve desde el volumen <code>map-backgrounds</code>.</span>
+            </div>
+          </div>
+          <Field label={`Opacidad de la imagen · ${Math.round(mapForm.background_opacity * 100)}%`}>
+            <input className="input range-input" type="range" min={0} max={1} step={0.05} value={mapForm.background_opacity} onChange={e => setMapForm({ ...mapForm, background_opacity: Number(e.target.value) })} />
           </Field>
-          <div />
-          <label className="check-label"><input type="checkbox" checked={mapForm.grid_enabled} onChange={e => setMapForm({ ...mapForm, grid_enabled: e.target.checked })} /> Mostrar cuadrícula</label>
-          <label className="check-label"><input type="checkbox" checked={mapForm.snap_to_grid} onChange={e => setMapForm({ ...mapForm, snap_to_grid: e.target.checked })} /> Ajustar a cuadrícula</label>
         </div>
 
-        <div className="section-label">Imagen de fondo</div>
-        <div className="background-picker">
-          <div className="background-preview" style={{ backgroundImage: mapForm.background_image ? `url(${mapForm.background_image})` : undefined }}>
-            {!mapForm.background_image && <ImageIcon size={26} />}
+        <div className="modal-section">
+          <div className="modal-section-head">
+            <span className="modal-section-icon"><Activity size={15} /></span>
+            <div><b>Política de polling</b><span>Hereda los valores globales o define overrides para los equipos del mapa.</span></div>
           </div>
-          <div className="background-actions">
-            <label className={`btn btn-secondary btn-sm ${backgroundUploading ? 'disabled' : ''}`}>
-              <Upload size={14} /> {backgroundUploading ? 'Subiendo…' : 'Subir imagen'}
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                hidden
-                disabled={backgroundUploading}
-                onChange={e => { void uploadBackground(e.target.files?.[0] || null); e.target.value = '' }}
-              />
-            </label>
-            {mapForm.background_image && (
-              <Button variant="danger" size="sm" onClick={() => setMapForm({ ...mapForm, background_image: '' })}><Trash2 size={14} /> Quitar</Button>
-            )}
-            <span className="muted small">PNG, JPG o WebP hasta 12 MB. Se sirve desde el volumen <code>map-backgrounds</code>.</span>
+          <div className="form-grid two">
+            <Field label="Intervalo por defecto (s)" hint="0 = heredar el intervalo de cada sonda."><input className="input" type="number" min={0} value={mapForm.poll_interval_sec} onChange={e => setMapForm({ ...mapForm, poll_interval_sec: Number(e.target.value) })} /></Field>
+            <Field label="Reintentos por defecto" hint="0 = heredar."><input className="input" type="number" min={0} value={mapForm.poll_down_retries} onChange={e => setMapForm({ ...mapForm, poll_down_retries: Number(e.target.value) })} /></Field>
+            <Field label="Agente por defecto" hint="Los dispositivos del mapa usarán este agente salvo override."><select className="input" value={mapForm.poll_agent_id} onChange={e => setMapForm({ ...mapForm, poll_agent_id: e.target.value })}><option value="">— Sin agente / core</option>{mapAgents.map(a => <option key={a.id} value={a.id}>{a.name}{a.online ? ' · online' : ' · offline'}</option>)}</select></Field>
+            <Field label="Notificaciones"><select className="input" value={mapForm.poll_notifications} onChange={e => setMapForm({ ...mapForm, poll_notifications: Number(e.target.value) })}><option value={-1}>Heredar</option><option value={1}>Activadas</option><option value={0}>Silenciadas</option></select></Field>
           </div>
         </div>
-        <Field label={`Opacidad de la imagen · ${Math.round(mapForm.background_opacity * 100)}%`}>
-          <input className="input range-input" type="range" min={0} max={1} step={0.05} value={mapForm.background_opacity} onChange={e => setMapForm({ ...mapForm, background_opacity: Number(e.target.value) })} />
-        </Field>
 
-        <div className="section-label">Política de polling del mapa</div>
-        <div className="form-grid two">
-          <Field label="Intervalo por defecto (s)" hint="0 = heredar el intervalo de cada sonda."><input className="input" type="number" min={0} value={mapForm.poll_interval_sec} onChange={e => setMapForm({ ...mapForm, poll_interval_sec: Number(e.target.value) })} /></Field>
-          <Field label="Reintentos por defecto" hint="0 = heredar."><input className="input" type="number" min={0} value={mapForm.poll_down_retries} onChange={e => setMapForm({ ...mapForm, poll_down_retries: Number(e.target.value) })} /></Field>
-          <Field label="Agente por defecto" hint="Los dispositivos del mapa usarán este agente salvo override."><select className="input" value={mapForm.poll_agent_id} onChange={e => setMapForm({ ...mapForm, poll_agent_id: e.target.value })}><option value="">— Sin agente / core</option>{mapAgents.map(a => <option key={a.id} value={a.id}>{a.name}{a.online ? ' · online' : ' · offline'}</option>)}</select></Field>
-          <Field label="Notificaciones"><select className="input" value={mapForm.poll_notifications} onChange={e => setMapForm({ ...mapForm, poll_notifications: Number(e.target.value) })}><option value={-1}>Heredar</option><option value={1}>Activadas</option><option value={0}>Silenciadas</option></select></Field>
+        <div className="modal-section">
+          <div className="modal-section-head">
+            <span className="modal-section-icon"><FileText size={15} /></span>
+            <div><b>Etiqueta por defecto</b><span>Plantilla que reciben los dispositivos nuevos del mapa.</span></div>
+          </div>
+          <Field label="Etiqueta por defecto de dispositivos" hint="Admite [Device.Name], [Device.FirstAddress], etc."><textarea className="input textarea mono" rows={3} value={mapForm.default_device_label} onChange={e => setMapForm({ ...mapForm, default_device_label: e.target.value })} /></Field>
         </div>
-
-        <Field label="Descripción"><textarea className="input textarea" rows={2} value={mapForm.description} onChange={e => setMapForm({ ...mapForm, description: e.target.value })} /></Field>
-        <Field label="Etiqueta por defecto de dispositivos" hint="Admite [Device.Name], [Device.FirstAddress], etc."><textarea className="input textarea mono" rows={3} value={mapForm.default_device_label} onChange={e => setMapForm({ ...mapForm, default_device_label: e.target.value })} /></Field>
       </Modal>
 
       <Modal open={exportOpen} onClose={() => setExportOpen(false)} title="Exportar mapa" subtitle="Se exporta la vista actual del lienzo." width={560}
