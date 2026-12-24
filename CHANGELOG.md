@@ -38,6 +38,8 @@
 - Filtros de tabla en Dispositivos por tipo, etiqueta, monitorización y perfil SNMP.
 - Perfil SNMP y credenciales genéricas (Winbox/Web/SSH) por tipo de dispositivo, con herencia automática y opción explícita de `Ninguno`.
 - Popups NOC verdes para recuperaciones, tráfico de enlaces persistente y textos de sonda simplificados.
+- Sonda Ping por defecto con timeout de 3000 ms (migración 013).
+- Renovación visual global: barra lateral oscura tipo NOC, topbar con estado en directo, nueva jerarquía tipográfica, tarjetas, tablas y modales refinados, pantalla de acceso renovada e icono de aplicación (favicon).
 
 ### Limitaciones conocidas
 

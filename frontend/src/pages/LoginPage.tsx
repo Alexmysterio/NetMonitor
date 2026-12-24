@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Network, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Map as MapIcon, Network, Printer, Router, UserRound, Wifi } from 'lucide-react'
 import { api, setSession } from '../api'
 import { Button } from '../ui'
 
@@ -57,33 +57,33 @@ export default function LoginPage() {
           <div className="demo-edge edge-4" />
 
           <div className="demo-node demo-core">
-            <span className="demo-icon"><Network size={19} /></span>
+            <span className="demo-icon"><Router size={19} /></span>
             <b>CCR2004-Core</b>
             <span>10.20.0.1 · 1.4 ms</span>
             <em className="demo-badge ok">Operativo</em>
           </div>
           <div className="demo-node demo-sw">
-            <span className="demo-icon"><ShieldCheck size={18} /></span>
+            <span className="demo-icon"><Network size={18} /></span>
             <b>CRS326-Distribución</b>
             <span>10.20.0.2 · 2.1 ms</span>
             <em className="demo-badge ok">Operativo</em>
           </div>
           <div className="demo-node demo-ap">
-            <span className="demo-icon">📡</span>
+            <span className="demo-icon"><Wifi size={18} /></span>
             <b>AP-Norte</b>
             <span>10.20.4.22</span>
             <em className="demo-badge warn">Temperatura 68°</em>
           </div>
           <div className="demo-node demo-printer">
-            <span className="demo-icon">🖨️</span>
+            <span className="demo-icon"><Printer size={18} /></span>
             <b>IMP-Rack</b>
             <span>10.20.9.31</span>
             <em className="demo-badge down">Caído 9m</em>
           </div>
           <div className="demo-node demo-submap">
-            <span>🗺️</span>
+            <span><MapIcon size={19} /></span>
             <div><b>Sede Central</b><small>42 dispositivos</small></div>
-            <em className="demo-pill">🟢 41 · 🟡 1</em>
+            <em className="demo-pill"><i className="demo-dot ok" />41 <i className="demo-dot warn" />1</em>
           </div>
           <div className="demo-caption">
             <span className="live-pill"><span />live</span>
@@ -119,7 +119,7 @@ export default function LoginPage() {
               </span>
             </label>
             {error && <div className="login-error">{error}</div>}
-            <Button variant="dark" className="login-submit" disabled={loading}>
+            <Button variant="primary" className="login-submit" disabled={loading}>
               {loading ? 'Entrando…' : 'Entrar en NetMonitor'} <ArrowRight size={17} />
             </Button>
           </form>

@@ -218,6 +218,14 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 
 ---
 
+## 13. Ping 3000 ms y renovación visual (2026-12-24)
+
+- [x] **13.1 Sonda Ping por defecto a 3000 ms**: semillas y migración `013_ping_default_timeout.sql` actualizan la sonda integrada Ping y los servicios que aún conservaban el tiempo máximo anterior de 1800 ms.
+- [x] **13.2 Renovación visual global**: nueva paleta y tokens de diseño, barra lateral oscura tipo NOC, topbar con indicador de conexión en directo, jerarquía tipográfica y espaciado renovados, tarjetas y tablas con elevación consistente, estados de foco accesibles, modales y avisos refinados, pantalla de acceso con panel visual oscuro e iconos vectoriales y favicon propio.
+- [x] **13.3 Verificación**: `go vet`, `go test`, lint, Vitest, build de frontend y revisión visual en escritorio y móvil.
+
+---
+
 ## Registro
 
 - 2026-12-22: creado el documento a partir del análisis del repositorio.
@@ -235,4 +243,5 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 - 2026-12-24: mejoras de UI y herencia por tipo: popups verdes para recuperaciones, tráfico de enlaces persistente, iconos 3D con visor en tiempo real, historial de avisos paginado con filtros, filtros de tabla en Dispositivos, y perfil SNMP/credenciales genéricas por tipo con herencia y opción `Ninguno` (migración 011).
 - 2026-12-24: nuevos tipos predefinidos AP Exterior (sector direccional), AP Interior, PTP (antena parabólica WiMax) y Máquina Virtual (VM), con subida manual de iconos SVG desde el editor de tipos (migración 012).
 - 2026-12-24: permitidos enlaces a etiquetas de texto libre, nuevo icono 3D de mapa/submapa y SNMP Walk sin OID recorriendo todo el árbol desde `1.3.6.1` con hasta 10.000 resultados.
+- 2026-12-24: sonda Ping por defecto con timeout de 3000 ms (migración 013) y renovación visual global del frontend: barra lateral oscura tipo NOC, topbar con estado en directo, tarjetas, tablas, modales y pantalla de acceso renovados, iconos vectoriales en el login y favicon propio.
 

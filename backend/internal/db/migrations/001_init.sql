@@ -632,7 +632,7 @@ ALTER TABLE maintenance_windows ADD CONSTRAINT maintenance_windows_scope_type_ch
 
 INSERT INTO probes (id, name, probe_type, description, config, warning_expression, error_expression, value_expression, unit, default_interval_sec, default_timeout_ms, default_down_retries, is_builtin)
 VALUES
-('b0000000-0000-4000-8000-000000000001', 'Ping', 'icmp', 'ICMP Echo: latencia, jitter y pérdida.', '{"count":3}', '', '', '', 'ms', 15, 1800, 3, TRUE),
+('b0000000-0000-4000-8000-000000000001', 'Ping', 'icmp', 'ICMP Echo: latencia, jitter y pérdida.', '{"count":3}', '', '', '', 'ms', 15, 3000, 3, TRUE),
 ('b0000000-0000-4000-8000-000000000002', 'HTTP', 'http', 'HTTP/HTTPS con validación de estado y caducidad TLS.', '{"scheme":"http","path":"/","expected_status_min":200,"expected_status_max":399,"warn_tls_days":14,"fail_tls_days":3}', '', '', '', 'ms', 60, 5000, 3, TRUE),
 ('b0000000-0000-4000-8000-000000000003', 'TCP Port', 'tcp', 'Comprobación de puerto TCP.', '{"port":8291}', '', '', '', 'ms', 60, 2500, 3, TRUE),
 ('b0000000-0000-4000-8000-000000000004', 'SNMP Uptime', 'snmp', 'sysUpTime como valor y etiqueta.', '{"oids":["1.3.6.1.2.1.1.3.0"]}', '', '', 'uptime_format(oid("1.3.6.1.2.1.1.3.0"))', '', 60, 2500, 2, TRUE),

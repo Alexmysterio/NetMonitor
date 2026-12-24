@@ -323,6 +323,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               {isMapRoute ? <MapIcon size={17} /> : <LayoutDashboard size={17} />}
               <span>{pageTitle()}</span>
             </div>
+            <span className={`topbar-live ${connected ? '' : 'off'}`}>
+              <span />{connected ? 'En directo' : 'Reconectando'}
+            </span>
             {summary && (
               <div className="topbar-stats">
                 <span className="tstat ok"><span />{summary.devices.up} operativos</span>
