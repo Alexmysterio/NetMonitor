@@ -32,6 +32,8 @@
 - Gestión completa de sondas por dispositivo (añadir, editar y quitar) y eliminación de tipos de dispositivo built-in no usados.
 - Iconos de dispositivo 3D con selector, vista previa en tiempo real y subida manual de SVG en el editor de tipos.
 - Nuevos tipos predefinidos: AP Exterior, AP Interior, PTP y Máquina Virtual (VM).
+- Enlaces a etiquetas de texto libre en el mapa, nuevo icono 3D de mapa/submapa y SNMP Walk completo sin OID.
+- Subida manual de iconos SVG para tipos de dispositivo.
 - Historial de avisos con paginación, tamaño de página configurable y filtros por canal, estado, evento, texto y fechas.
 - Filtros de tabla en Dispositivos por tipo, etiqueta, monitorización y perfil SNMP.
 - Perfil SNMP y credenciales genéricas (Winbox/Web/SSH) por tipo de dispositivo, con herencia automática y opción explícita de `Ninguno`.

@@ -343,12 +343,33 @@ func mibFunctionName(name string) string {
 	return out
 }
 
-func (s *Server) mibName(ctx context.Context, oid string) string {
-	var name string
-	_ = s.pool.QueryRow(ctx, `
-		SELECT name FROM mib_objects
-		WHERE $1 = oid OR $1 LIKE oid || '.%'
-		ORDER BY length(oid) DESC LIMIT 1
-	`, oid).Scan(&name)
-	return name
+// loadMIBNames preloads the MIB catalog once so a full-tree SNMP walk does not
+// issue one SQL query per returned OID.
+func (s *Server) loadMIBNames(ctx context.Context) map[string]string {
+	names := map[string]string{}
+	rows, err := s.pool.Query(ctx, `SELECT oid, name FROM mib_objects ORDER BY length(oid) ASC`)
+	if err != nil {
+		return names
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var oid, name string
+		if rows.Scan(&oid, &name) == nil {
+			names[oid] = name
+		}
+	}
+	return names
+}
+
+func lookupMIBNames(names map[string]string, oid string) string {
+	for {
+		if name, ok := names[oid]; ok {
+			return name
+		}
+		idx := strings.LastIndexByte(oid, '.')
+		if idx <= 0 {
+			return ""
+		}
+		oid = oid[:idx]
+	}
 }

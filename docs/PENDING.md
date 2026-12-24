@@ -210,6 +210,14 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 
 ---
 
+## 12. Enlaces a texto, icono de mapa y SNMP Walk completo (2026-12-24)
+
+- [x] **12.1 Enlaces a campos de texto**: los nodos `text_label` disponen de handles de conexión (centro) y pueden ser origen/destino de enlaces simples igual que dispositivos o submapas. El inspector de enlace muestra la etiqueta del texto como nombre del extremo.
+- [x] **12.2 Icono de mapa**: nuevo icono 3D de mapa plegado con marcador para submapas y botones de volver; alias `building`/`map`/`submap` actualizados y usados por defecto en nuevas inserciones. El título de la ruta de mapa usa icono de mapa.
+- [x] **12.3 SNMP Walk sin OID**: si no se indica OID, `POST /tools/snmp-walk` recorre todo el árbol desde `1.3.6.1`; se amplía el límite a 10.000 resultados y se resuelven nombres MIB precargados en memoria para evitar una consulta SQL por OID. La UI permite dejar el campo vacío.
+
+---
+
 ## Registro
 
 - 2026-12-22: creado el documento a partir del análisis del repositorio.
@@ -226,4 +234,5 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 - 2026-12-24: corregido el OID de CPU integrado (`hrProcessorLoad` con media de todos los núcleos en lugar del voltaje de 5 V), limpiadas las métricas históricas erróneas de CPU (migración 010) y simplificada la lista de sondas para mostrar solo estado y valor, sin `timeout`, reintentos ni criticidad.
 - 2026-12-24: mejoras de UI y herencia por tipo: popups verdes para recuperaciones, tráfico de enlaces persistente, iconos 3D con visor en tiempo real, historial de avisos paginado con filtros, filtros de tabla en Dispositivos, y perfil SNMP/credenciales genéricas por tipo con herencia y opción `Ninguno` (migración 011).
 - 2026-12-24: nuevos tipos predefinidos AP Exterior (sector direccional), AP Interior, PTP (antena parabólica WiMax) y Máquina Virtual (VM), con subida manual de iconos SVG desde el editor de tipos (migración 012).
+- 2026-12-24: permitidos enlaces a etiquetas de texto libre, nuevo icono 3D de mapa/submapa y SNMP Walk sin OID recorriendo todo el árbol desde `1.3.6.1` con hasta 10.000 resultados.
 

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { useReactFlow, type Node, type NodeProps } from '@xyflow/react'
+import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react'
 import { apiSend } from '../api'
 import type { CanvasElement } from '../types'
 
@@ -65,6 +65,8 @@ function TextNode({ data, selected }: NodeProps<Node<MiscData>>) {
       }}
     >
       <div className="text-node-content" style={{ textAlign: align }}>{el.rendered_label || el.label_template}</div>
+      <Handle type="target" position={Position.Left} id="center" className="node-handle node-handle-center" />
+      <Handle type="source" position={Position.Right} id="center" className="node-handle node-handle-center" />
     </div>
   )
 }

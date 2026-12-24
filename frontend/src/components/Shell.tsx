@@ -16,6 +16,7 @@ import {
   LineChart,
   ListChecks,
   LogOut,
+  Map as MapIcon,
   Menu,
   Plus,
   Radar,
@@ -319,7 +320,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <div className="topbar-left">
             <IconButton className="mobile-menu-btn" label="Abrir navegación" onClick={() => setMobileNavOpen(true)}><Menu size={19} /></IconButton>
             <div className="topbar-title">
-              <LayoutDashboard size={17} />
+              {isMapRoute ? <MapIcon size={17} /> : <LayoutDashboard size={17} />}
               <span>{pageTitle()}</span>
             </div>
             {summary && (

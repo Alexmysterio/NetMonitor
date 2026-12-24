@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Boxes, Building2, Check, Circle, Diamond, Frame, Hexagon, Network, Plus, Search, Server, Square, Type } from 'lucide-react'
+import { Boxes, Check, Circle, Diamond, Frame, Hexagon, Map as MapIcon, Network, Plus, Search, Server, Square, Type } from 'lucide-react'
 import { apiGet, apiSend } from '../api'
 import type { Device, MapInfo, Shape, SnmpProfile } from '../types'
 import { Button, deviceTypeLabel, EmptyState, Field, Modal, StatusDot } from '../ui'
@@ -138,7 +138,7 @@ export default function AddNodeModal({
           width: 220,
           height: 120,
           shape,
-          icon_name: 'building',
+          icon_name: 'map',
           label_template: `${m?.name || 'Submapa'}\n[Submap.Summary]`,
         })
         onCreated()
@@ -238,7 +238,7 @@ export default function AddNodeModal({
       <div className="segmented">
         <button className={tab === 'device' ? 'active' : ''} onClick={() => setTab('device')}><Boxes size={15} /> Dispositivo</button>
         <button className={tab === 'new' ? 'active' : ''} onClick={() => setTab('new')}><Server size={15} /> Nuevo equipo</button>
-        <button className={tab === 'submap' ? 'active' : ''} onClick={() => setTab('submap')}><Building2 size={15} /> Submapa</button>
+        <button className={tab === 'submap' ? 'active' : ''} onClick={() => setTab('submap')}><MapIcon size={15} /> Submapa</button>
         <button className={tab === 'network' ? 'active' : ''} onClick={() => setTab('network')}><Network size={15} /> Red</button>
         <button className={tab === 'zone' ? 'active' : ''} onClick={() => setTab('zone')}><Frame size={15} /> Zona</button>
         <button className={tab === 'text' ? 'active' : ''} onClick={() => setTab('text')}><Type size={15} /> Texto</button>
@@ -294,12 +294,12 @@ export default function AddNodeModal({
         <div className="device-pick-list">
           {maps.map(m => (
             <button key={m.id} className={`device-pick ${selectedSubmap === m.id ? 'selected' : ''}`} onClick={() => setSelectedSubmap(m.id)}>
-              <Building2 size={17} />
+              <MapIcon size={17} />
               <div><b>{m.name}</b><span>{m.counts.up + m.counts.warning + m.counts.down + (m.counts.acknowledged || 0)} dispositivos</span></div>
               {selectedSubmap === m.id && <Check size={15} className="pick-check" />}
             </button>
           ))}
-          {maps.length === 0 && <EmptyState title="Sin submapas disponibles" message="Crea primero otro mapa desde el panel izquierdo." icon={<Building2 size={22} />} />}
+          {maps.length === 0 && <EmptyState title="Sin submapas disponibles" message="Crea primero otro mapa desde el panel izquierdo." icon={<MapIcon size={22} />} />}
         </div>
       )}
 

@@ -1,5 +1,4 @@
 import {
-  Building2,
   Cloud,
   Cpu,
   Monitor,
@@ -11,6 +10,7 @@ import routerIcon from '../assets/icons3d/router.svg'
 import switchIcon from '../assets/icons3d/switch.svg'
 import serverIcon from '../assets/icons3d/server.svg'
 import firewallIcon from '../assets/icons3d/firewall.svg'
+import mapIcon from '../assets/icons3d/map.svg'
 import apOutdoorIcon from '../assets/icons3d/ap_outdoor.svg'
 import apIndoorIcon from '../assets/icons3d/ap_indoor.svg'
 import ptpIcon from '../assets/icons3d/ptp.svg'
@@ -39,7 +39,6 @@ export const ICON_OPTIONS: { value: string; label: string }[] = [
 
 const ICONS: Record<string, LucideIcon> = {
   network: Server,
-  building: Building2,
   monitor: Monitor,
   cloud: Cloud,
   cpu: Cpu,
@@ -54,6 +53,9 @@ const ICONS_3D: Record<string, string> = {
   storage: serverIcon,
   firewall: firewallIcon,
   shield: firewallIcon,
+  map: mapIcon,
+  building: mapIcon,
+  submap: mapIcon,
   ap_outdoor: apOutdoorIcon,
   access_point: apOutdoorIcon,
   ap_exterior: apOutdoorIcon,

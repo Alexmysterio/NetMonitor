@@ -270,7 +270,7 @@ function ElementInspector({
   const [metrics, setMetrics] = useState<any[]>([])
   const [deviceTypes, setDeviceTypes] = useState<any[]>([])
   const [walkOpen, setWalkOpen] = useState(false)
-  const [walkOid, setWalkOid] = useState('1.3.6.1.2.1.1')
+  const [walkOid, setWalkOid] = useState('')
   const [walkRows, setWalkRows] = useState<any[]>([])
   const [walkLoading, setWalkLoading] = useState(false)
   const [walkError, setWalkError] = useState('')
@@ -461,7 +461,7 @@ function ElementInspector({
     setWalkLoading(true)
     setWalkError('')
     try {
-      const rows = await apiSend<any[]>(`/tools/snmp-walk`, 'POST', { device_id: element.device_id, oid: walkOid })
+      const rows = await apiSend<any[]>(`/tools/snmp-walk`, 'POST', { device_id: element.device_id, oid: walkOid.trim() })
       setWalkRows(rows)
     } catch (e) {
       setWalkError((e as Error).message)
@@ -755,9 +755,9 @@ function ElementInspector({
         name={device?.name || element.device?.name}
       />
 
-      <Modal open={walkOpen} onClose={() => setWalkOpen(false)} title="SNMP Walk" subtitle="Explora el árbol OID del equipo en vivo." width={720}>
+      <Modal open={walkOpen} onClose={() => setWalkOpen(false)} title="SNMP Walk" subtitle="Explora el árbol OID del equipo en vivo. Sin OID recorre todo el árbol (1.3.6.1)." width={720}>
         <div className="walk-bar">
-          <input className="input mono" value={walkOid} onChange={e => setWalkOid(e.target.value)} placeholder="1.3.6.1.2.1.1" />
+          <input className="input mono" value={walkOid} onChange={e => setWalkOid(e.target.value)} placeholder="Vacío = árbol completo · o introduce un OID raíz" />
           <Button variant="dark" onClick={runWalk} disabled={walkLoading}>{walkLoading ? 'Recorriendo…' : 'Recorrer'}</Button>
         </div>
         {walkError && <div className="form-error">{walkError}</div>}
@@ -766,7 +766,7 @@ function ElementInspector({
           {walkRows.map((r, i) => (
             <div className="walk-row" key={i}><span className="mono">{r.oid}</span><span className="walk-name">{r.name || '—'}</span><span>{r.type}</span><span className="mono">{String(r.value)}</span></div>
           ))}
-          {!walkRows.length && !walkLoading && <div className="walk-empty">Introduce un OID raíz y pulsa Recorrer.</div>}
+          {!walkRows.length && !walkLoading && <div className="walk-empty">Pulsa Recorrer sin OID para explorar todo el árbol o introduce un OID raíz.</div>}
         </div>
       </Modal>
     </div>
@@ -819,6 +819,8 @@ function EdgeInspector({
 
   const source = elements.find(e => e.id === link.source_element_id)
   const target = elements.find(e => e.id === link.target_element_id)
+  const elementName = (el?: CanvasElement) => el?.device?.name || el?.submap?.name || el?.rendered_label || el?.label_template
+    || (el?.element_type === 'network' ? el?.network_cidr : el?.element_type === 'text_label' ? 'Texto' : 'Elemento')
   const endpointDevices = useMemo(() => {
     const seen = new Set<string>()
     const out: { id: string; name: string; ip: string }[] = []
@@ -889,7 +891,7 @@ function EdgeInspector({
         <div className={`inspector-icon ${statusClass(link.status)}`}><Gauge size={20} /></div>
         <div className="inspector-title">
           <span className="eyebrow">Enlace · {link.link_type}</span>
-          <h2>{source?.device?.name || source?.submap?.name || 'Origen'} → {target?.device?.name || target?.submap?.name || 'Destino'}</h2>
+          <h2>{elementName(source)} → {elementName(target)}</h2>
           <div className="inspector-subline"><StatusDot status={link.status} /><span>{link.status === 'down' ? 'Enlace caído' : `${link.utilization_pct.toFixed(0)}% de utilización`}</span></div>
         </div>
         <IconButton onClick={onClose} label="Cerrar"><X size={16} /></IconButton>

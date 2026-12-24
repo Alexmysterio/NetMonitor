@@ -92,8 +92,9 @@ func (s *Server) snmpWalk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "device_id is required")
 		return
 	}
+	req.OID = strings.TrimPrefix(strings.TrimSpace(req.OID), ".")
 	if req.OID == "" {
-		req.OID = "1.3.6.1.2.1.1"
+		req.OID = "1.3.6.1"
 	}
 	if u, ok := auth.UserFrom(r.Context()); ok && !s.canAccessDevice(r.Context(), u, req.DeviceID) {
 		writeError(w, http.StatusForbidden, "sin acceso a este dispositivo")
@@ -130,15 +131,16 @@ func (s *Server) snmpWalk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer g.Conn.Close()
+	mibNames := s.loadMIBNames(r.Context())
 	results := []map[string]any{}
 	err = g.BulkWalk(req.OID, func(pdu gosnmp.SnmpPDU) error {
-		if len(results) >= 500 {
+		if len(results) >= 10000 {
 			return fmt.Errorf("limit reached")
 		}
 		oid := strings.TrimPrefix(pdu.Name, ".")
 		results = append(results, map[string]any{
 			"oid": oid, "type": pdu.Type.String(), "value": fmt.Sprint(pdu.Value),
-			"name": s.mibName(r.Context(), oid),
+			"name": lookupMIBNames(mibNames, oid),
 		})
 		return nil
 	})

@@ -1163,7 +1163,7 @@ func (s *Server) ensureBackElement(ctx context.Context, childMapID, parentMapID 
 	_, _ = s.pool.Exec(ctx, `
 		INSERT INTO map_elements (map_id, element_type, target_submap_id, pos_x, pos_y, width, height,
 		  shape, icon_name, show_icon, label_template, z_index, custom_style)
-		SELECT $1,'submap',$2,40,40,150,150,'circle','building',TRUE,'Volver [Submap.Name]',10,'{"system":"back"}'
+		SELECT $1,'submap',$2,40,40,150,150,'circle','map',TRUE,'Volver [Submap.Name]',10,'{"system":"back"}'
 		WHERE NOT EXISTS (
 		  SELECT 1 FROM map_elements WHERE map_id=$1 AND element_type='submap' AND custom_style->>'system'='back'
 		)

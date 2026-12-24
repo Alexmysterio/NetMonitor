@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="m-left" x1="9" y1="17" x2="25" y2="49" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#86efac"/>
+      <stop offset=".5" stop-color="#22c55e"/>
+      <stop offset="1" stop-color="#15803d"/>
+    </linearGradient>
+    <linearGradient id="m-mid" x1="25" y1="14" x2="39" y2="47" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#dbeafe"/>
+      <stop offset=".45" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="m-right" x1="39" y1="18" x2="56" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a5f3fc"/>
+      <stop offset=".5" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#0e7490"/>
+    </linearGradient>
+    <linearGradient id="m-pin" x1="30" y1="12" x2="37" y2="33" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fb7185"/>
+      <stop offset="1" stop-color="#be123c"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="54.5" rx="23" ry="4.6" fill="#0f172a" opacity=".14"/>
+  <path d="M8 17 24 12 24 45 8 50Z" fill="url(#m-left)" stroke="#166534" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M24 12 41 17 41 50 24 45Z" fill="url(#m-mid)" stroke="#1d4ed8" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M41 17 56 12 56 45 41 50Z" fill="url(#m-right)" stroke="#0e7490" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M11.5 20 20.5 17.2M11.5 27 20.5 24.2M11.5 34 20.5 31.2" stroke="#dcfce7" stroke-opacity=".55" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M27.5 17 37.5 20M27.5 24 37.5 27M27.5 31 37.5 34M27.5 38 37.5 41" stroke="#eff6ff" stroke-opacity=".55" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M44.5 21 52.5 18.5M44.5 28 52.5 25.5M44.5 35 52.5 32.5" stroke="#cffafe" stroke-opacity=".55" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M33 10C27.8 10 24 13.7 24 18.6C24 25 33 33 33 33C33 33 42 25 42 18.6C42 13.7 38.2 10 33 10Z" fill="url(#m-pin)" stroke="#9f1239" stroke-width="1.3"/>
+  <circle cx="33" cy="18.5" r="4" fill="#fff1f2"/>
+  <circle cx="33" cy="18.5" r="1.7" fill="#e11d48"/>
+</svg>
