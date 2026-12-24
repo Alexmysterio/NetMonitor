@@ -420,9 +420,12 @@ func probeSNMP(job agents.Job) agents.Result {
 	}
 	defer g.Conn.Close()
 	oids := stringList(job.Config["oids"])
-	if len(oids) == 0 {
-		return agents.Result{Message: "la sonda SNMP no define OIDs"}
+	walks := stringList(job.Config["walks"])
+	if len(oids) == 0 && len(walks) == 0 {
+		return agents.Result{Message: "la sonda SNMP no define OIDs ni walks"}
 	}
+	oids = append(oids, "1.3.6.1.2.1.1.3.0")
+	oids = uniqueList(oids)
 	packet, err := g.Get(oids)
 	if err != nil {
 		return agents.Result{Message: err.Error()}
@@ -438,7 +441,7 @@ func probeSNMP(job agents.Job) agents.Result {
 		}
 	}
 	ctx := &dsl.Context{OIDs: values, Columns: map[string][]float64{}, Rates: map[string]float64{}}
-	for _, base := range stringList(job.Config["walks"]) {
+	for _, base := range walks {
 		var vals []float64
 		_ = g.BulkWalk(base, func(pdu gosnmp.SnmpPDU) error {
 			val := normalize(pdu)
@@ -792,6 +795,19 @@ func strCfg(m map[string]any, key string) string {
 		return fmt.Sprint(v)
 	}
 	return ""
+}
+
+func uniqueList(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, raw := range in {
+		s := strings.TrimSpace(raw)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func stringList(v any) []string {

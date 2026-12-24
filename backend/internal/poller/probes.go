@@ -105,8 +105,9 @@ func (p *Poller) probeSNMP(ctx context.Context, j job) (probeResult, error) {
 	defer g.Conn.Close()
 
 	oids := stringSliceCfg(j.Config, "oids")
-	if len(oids) == 0 {
-		return probeResult{}, fmt.Errorf("la sonda SNMP no define ningún OID")
+	walks := stringSliceCfg(j.Config, "walks")
+	if len(oids) == 0 && len(walks) == 0 {
+		return probeResult{}, fmt.Errorf("la sonda SNMP no define ningún OID ni walk")
 	}
 	oids = append(oids, "1.3.6.1.2.1.1.3.0")
 	oids = uniqueStrings(oids)
@@ -138,7 +139,7 @@ func (p *Poller) probeSNMP(ctx context.Context, j job) (probeResult, error) {
 
 	// Optional table/column walks.
 	columns := map[string][]float64{}
-	for _, base := range stringSliceCfg(j.Config, "walks") {
+	for _, base := range walks {
 		var vals []float64
 		_ = g.BulkWalk(base, func(pdu gosnmp.SnmpPDU) error {
 			oid := strings.TrimPrefix(pdu.Name, ".")

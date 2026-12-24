@@ -116,7 +116,7 @@ export default function DeviceServiceManager({
   const saveEdit = async () => {
     if (!editing) return
     if (form.interval_sec <= 0 || form.timeout_ms <= 0 || form.down_retries <= 0 || form.up_retries <= 0) {
-      setError('Intervalo, timeout y reintentos deben ser mayores que 0')
+      setError('Intervalo, tiempo máximo y reintentos deben ser mayores que 0')
       return
     }
     setSaving(true)
@@ -173,7 +173,7 @@ export default function DeviceServiceManager({
               <div className="service-row-main">
                 <b>{serviceLabel(service)} <em className="service-probe-type">{service.probe_type}</em></b>
                 <span>
-                  cada {service.interval_sec}s · timeout {service.timeout_ms} ms · reintentos {service.down_retries}/{service.up_retries ?? 1}
+                  cada {service.interval_sec}s · tiempo máx. {service.timeout_ms} ms · reintentos {service.down_retries}/{service.up_retries ?? 1}
                   {service.is_critical ? ' · crítica' : ''}
                   {service.is_enabled === false ? ' · pausada' : ''}
                 </span>
@@ -242,7 +242,7 @@ export default function DeviceServiceManager({
           <Field label="Intervalo (s)">
             <input className="input" type="number" min={1} value={form.interval_sec} onChange={e => setForm({ ...form, interval_sec: Number(e.target.value) })} />
           </Field>
-          <Field label="Timeout (ms)">
+          <Field label="Tiempo máximo (ms)">
             <input className="input" type="number" min={1} value={form.timeout_ms} onChange={e => setForm({ ...form, timeout_ms: Number(e.target.value) })} />
           </Field>
           <Field label="Reintentos de caída">

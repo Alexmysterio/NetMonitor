@@ -95,3 +95,14 @@ func TestApplyProbeExpressionsTextField(t *testing.T) {
 		t.Fatalf("text value_expression not applied: %+v", res)
 	}
 }
+
+func TestCPUExpressionAveragesProcessorLoad(t *testing.T) {
+	ctx := &dsl.Context{
+		OIDs:    map[string]any{},
+		Columns: map[string][]float64{"1.3.6.1.2.1.25.3.3.1.2": {10, 20, 30}},
+	}
+	f, text, numeric, textResult := evalValueExpression(`round(avg(oid_column("1.3.6.1.2.1.25.3.3.1.2")), 0)`, ctx)
+	if !numeric || textResult || text != "" || f != 20 {
+		t.Fatalf("CPU expression failed: f=%v text=%q numeric=%v textResult=%v", f, text, numeric, textResult)
+	}
+}

@@ -445,12 +445,12 @@ export default function ProbesPage() {
           <Field label="Descripción"><input className="input" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></Field>
           <Field label="Unidad"><input className="input" value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} placeholder="ms, %, °C" /></Field>
           <Field label="Intervalo (s)"><input className="input" type="number" value={form.interval} onChange={e => setForm({ ...form, interval: Number(e.target.value) })} /></Field>
-          <Field label="Timeout (ms)"><input className="input" type="number" value={form.timeout} onChange={e => setForm({ ...form, timeout: Number(e.target.value) })} /></Field>
+          <Field label="Tiempo máximo (ms)"><input className="input" type="number" value={form.timeout} onChange={e => setForm({ ...form, timeout: Number(e.target.value) })} /></Field>
           <Field label="Reintentos"><input className="input" type="number" value={form.retries} onChange={e => setForm({ ...form, retries: Number(e.target.value) })} /></Field>
         </div>
         <Field label="Configuración JSON" hint={form.type === 'logic'
           ? 'Lógica: {"mode":"all","service_ids":[]}. "all" exige que todos los hijos estén OK; "any" basta con uno. Sin service_ids evalúa el equipo; con scope "map"/"submap" agrega todos los servicios del mapa o de sus submapas.'
-          : 'Ej. {"oids":["1.3.6.1.2.1.1.3.0"]} o {"port":443,"scheme":"https"}'}>
+          : 'Ej. {"oids":["1.3.6.1.2.1.1.3.0"]} o {"walks":["1.3.6.1.2.1.25.3.3.1.2"]}'}>
           <textarea className="input textarea mono" rows={4} value={form.config} onChange={e => setForm({ ...form, config: e.target.value })} />
         </Field>
         <div className="expr-grid">
