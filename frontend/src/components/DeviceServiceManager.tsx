@@ -173,7 +173,7 @@ export default function DeviceServiceManager({
               <div className="service-row-main">
                 <b>{serviceLabel(service)} <em className="service-probe-type">{service.probe_type}</em></b>
                 <span>
-                  cada {service.interval_sec}s · tiempo máx. {service.timeout_ms} ms · reintentos {service.down_retries}/{service.up_retries ?? 1}
+                  cada {service.interval_sec}s · reintentos {service.down_retries}/{service.up_retries ?? 1}
                   {service.is_critical ? ' · crítica' : ''}
                   {service.is_enabled === false ? ' · pausada' : ''}
                 </span>
