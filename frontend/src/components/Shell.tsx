@@ -6,10 +6,12 @@ import {
   Bell,
   Boxes,
   Check,
+  CheckCircle2,
   CircleDot,
   Cpu,
   Database,
   FileText,
+  Info,
   LayoutDashboard,
   LineChart,
   ListChecks,
@@ -353,7 +355,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         {canEdit && toasts.length > 1 && <button className="toast-ack-all" onClick={acknowledgeAll}><Check size={13} /> Reconocer visibles ({toasts.filter(t => t.deviceId).length})</button>}
         {toasts.map(t => (
           <div key={t.id} className={`toast toast-${t.severity}`}>
-            <div className="toast-icon">{t.severity === 'critical' ? <ShieldAlert size={18} /> : <AlertTriangle size={18} />}</div>
+            <div className="toast-icon">{t.severity === 'critical' ? <ShieldAlert size={18} /> : t.severity === 'ok' ? <CheckCircle2 size={18} /> : t.severity === 'info' ? <Info size={18} /> : <AlertTriangle size={18} />}</div>
             <div className="toast-body">
               <b>{t.title}</b>
               <span>{t.message}</span>

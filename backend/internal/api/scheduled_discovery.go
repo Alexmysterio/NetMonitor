@@ -422,14 +422,14 @@ func (s *Server) applyDiscoveredHosts(ctx context.Context, networkID, runID stri
 		}
 		var deviceID string
 		err := tx.QueryRow(ctx, `
-			INSERT INTO devices (name, primary_ip, device_type, snmp_profile_id, agent_id, tags, notes, status)
-			VALUES ($1,$2::inet,'generic',$3,$4,ARRAY['descubierto'],$5,'unknown') RETURNING id
+			INSERT INTO devices (name, primary_ip, device_type, snmp_profile_id, snmp_profile_mode, agent_id, tags, notes, status)
+			VALUES ($1,$2::inet,'generic',$3::uuid,CASE WHEN $3::uuid IS NULL THEN 'inherit' ELSE 'custom' END,$4,ARRAY['descubierto'],$5,'unknown') RETURNING id
 		`, name, host.IP, profile, agent, "Descubierto por "+n.Name).Scan(&deviceID)
 		if err != nil {
 			continue
 		}
 		if host.SNMPProfileID != "" && host.SNMPProfileID != n.SNMPProfileID {
-			_, _ = tx.Exec(ctx, `UPDATE devices SET snmp_profile_id=$2 WHERE id=$1`, deviceID, host.SNMPProfileID)
+			_, _ = tx.Exec(ctx, `UPDATE devices SET snmp_profile_id=$2, snmp_profile_mode='custom' WHERE id=$1`, deviceID, host.SNMPProfileID)
 		}
 		if _, err := ensureDefaultProbe(ctx, tx, deviceID, host.Method, host.TCPPort); err != nil {
 			// Unknown discovery method or unavailable probe: fall back to Ping.

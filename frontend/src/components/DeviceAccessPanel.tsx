@@ -29,6 +29,7 @@ function defaultPort(kind: string, useTLS = false): number {
 
 function sourceLabel(source?: string): string {
   if (source === 'device') return 'credencial propia'
+  if (source === 'type') return 'credencial genérica del tipo'
   if (source === 'routeros') return 'credencial RouterOS'
   return 'sin configurar'
 }
@@ -109,11 +110,27 @@ export default function DeviceAccessPanel({
 
   const remove = async (kind: DeviceCredentialKind) => {
     if (!deviceId) return
-    if (!await confirmAction(`¿Quitar la credencial ${KIND_LABEL[kind]} de este equipo?`, {
-      title: 'Quitar credencial', confirmLabel: 'Quitar', danger: true,
+    const inherited = entry(kind)?.source === 'none' && entry(kind)?.mode === 'none'
+    if (!await confirmAction(inherited
+      ? `¿Volver a permitir la credencial genérica del tipo para ${KIND_LABEL[kind]}?`
+      : `¿Quitar la credencial ${KIND_LABEL[kind]} de este equipo? Si el tipo tiene una genérica, se usará.`, {
+      title: inherited ? 'Heredar credencial' : 'Quitar credencial', confirmLabel: inherited ? 'Heredar' : 'Quitar', danger: !inherited,
     })) return
     try {
       await apiSend(`/devices/${deviceId}/credentials/${kind}`, 'DELETE')
+      await load()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  const disableInheritance = async (kind: DeviceCredentialKind) => {
+    if (!deviceId) return
+    if (!await confirmAction(`¿Bloquear cualquier credencial para ${KIND_LABEL[kind]} en este equipo? No se heredará la del tipo ni la de RouterOS.`, {
+      title: 'Ninguna credencial', confirmLabel: 'Ninguna', danger: true,
+    })) return
+    try {
+      await apiSend(`/devices/${deviceId}/credentials/${kind}`, 'PUT', { mode: 'none' })
       await load()
     } catch (e) {
       setError((e as Error).message)
@@ -175,7 +192,7 @@ export default function DeviceAccessPanel({
   }
 
   const details = (kind: DeviceCredentialKind, item?: DeviceToolAccess) => {
-    if (!item || item.source === 'none') return 'Sin credencial configurada'
+    if (!item || item.source === 'none') return item?.mode === 'none' ? 'Ninguna (herencia bloqueada)' : 'Sin credencial configurada'
     if (kind === 'winbox') return `Puerto ${item.port || 8291}`
     if (kind === 'ssh') return `Puerto ${item.port || 22}`
     return `${item.use_tls ? 'HTTPS' : 'HTTP'} · puerto ${item.port || (item.use_tls ? 443 : 80)}${item.path ? ` · ${item.path}` : ''}`
@@ -205,14 +222,16 @@ export default function DeviceAccessPanel({
                 <div className={`access-icon ${item?.source === 'none' || !item ? 'neutral' : ''}`}>{KIND_ICON[kind]}</div>
                 <div className="access-main">
                   <b>{KIND_LABEL[kind]}</b>
-                  <span>{item?.username || 'Sin usuario'} · {sourceLabel(item?.source)}</span>
+                  <span>{item?.username || 'Sin usuario'} · {item?.source === 'none' && item?.mode === 'none' ? 'ninguna (herencia bloqueada)' : sourceLabel(item?.source)}</span>
                   <small>{details(kind, item)}</small>
                 </div>
                 <div className="access-actions">
                   {item?.username && <Button size="sm" variant="ghost" onClick={() => void copyUser(kind)}><Copy size={12} /> Usuario</Button>}
                   {item?.has_password && <Button size="sm" variant="ghost" onClick={() => void copyPassword(kind)}><KeyRound size={12} /> Contraseña</Button>}
                   <Button size="sm" variant="secondary" onClick={() => openEditor(kind)}><Pencil size={12} /> Configurar</Button>
-                  {item?.source === 'device' && <Button size="sm" variant="ghost" onClick={() => void remove(kind)}><Trash2 size={12} /></Button>}
+                  {item?.source === 'none' && item?.mode === 'none' && <Button size="sm" variant="ghost" onClick={() => void remove(kind)}>Heredar</Button>}
+                  {item?.source === 'device' && <Button size="sm" variant="ghost" onClick={() => void remove(kind)} title="Quitar credencial propia"><Trash2 size={12} /></Button>}
+                  {(item?.source === 'type' || item?.source === 'routeros') && <Button size="sm" variant="ghost" onClick={() => void disableInheritance(kind)} title="No usar ninguna credencial">Ninguna</Button>}
                 </div>
               </div>
             )
@@ -221,7 +240,7 @@ export default function DeviceAccessPanel({
       )}
 
       <div className="access-footnote">
-        Si un servicio no tiene credencial propia, se reutiliza la credencial RouterOS asignada al equipo.
+        Si un dispositivo no tiene credencial propia, se usa la credencial genérica de su tipo y, si no existe, la credencial RouterOS. «Ninguna» bloquea la herencia.
       </div>
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={`Credencial ${editing ? KIND_LABEL[editing] : ''}`} subtitle={deviceName || host} width={560}

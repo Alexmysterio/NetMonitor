@@ -132,3 +132,6 @@ SELECT NOW() - (step * INTERVAL '2 minutes'),
 FROM map_links l
 CROSS JOIN generate_series(1, 180) AS step
 WHERE NOT EXISTS (SELECT 1 FROM link_metrics);
+
+-- Demo devices that specify an explicit SNMP profile use custom mode.
+UPDATE devices SET snmp_profile_mode='custom' WHERE snmp_profile_id IS NOT NULL AND snmp_profile_mode='inherit';

@@ -57,8 +57,15 @@ func (s *Server) discoverLinks(w http.ResponseWriter, r *http.Request) {
 	// an SNMP profile can be polled. Filtering the whole result set by profile
 	// hid SNMP-less hosts from FDB/Q-BRIDGE correlation.
 	rows, err := s.pool.Query(r.Context(), `
-		SELECT DISTINCT d.id::text, d.name, host(d.primary_ip), COALESCE(d.mac_address,''), d.snmp_profile_id IS NOT NULL
-		FROM map_elements me JOIN devices d ON d.id=me.device_id
+		SELECT DISTINCT d.id::text, d.name, host(d.primary_ip), COALESCE(d.mac_address,''),
+		       (CASE
+		            WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+		            WHEN d.snmp_profile_mode = 'none' THEN NULL
+		            ELSE dt.snmp_profile_id
+		        END) IS NOT NULL
+		FROM map_elements me
+		JOIN devices d ON d.id=me.device_id
+		LEFT JOIN device_types dt ON dt.name=d.device_type
 		WHERE me.map_id=$1
 		LIMIT 60
 	`, req.MapID)

@@ -200,11 +200,13 @@ export default function AddNodeModal({
         onClose()
       } else {
         if (!name.trim() || !ip.trim()) throw new Error('Nombre e IP son obligatorios')
+        const profileMode = profile === '' ? 'inherit' : profile === '__none__' ? 'none' : 'custom'
         const data = await apiSend<{ id: string }>('/devices', 'POST', {
           name,
           primary_ip: ip,
           device_type: type,
-          snmp_profile_id: profile || null,
+          snmp_profile_mode: profileMode,
+          snmp_profile_id: profileMode === 'custom' ? profile : '',
           create_default_ping: true,
         })
         const meta = deviceTypes.find((t: any) => t.name === type)
@@ -278,9 +280,10 @@ export default function AddNodeModal({
               {deviceTypes.map((t: any) => <option key={t.name} value={t.name}>{t.label}</option>)}
             </select>
           </Field>
-          <Field label="Perfil SNMP" hint="Opcional. Se usará para sondas SNMP y etiquetas dinámicas.">
+          <Field label="Perfil SNMP" hint="Hereda el perfil genérico del tipo si no eliges uno propio.">
             <select className="input" value={profile} onChange={e => setProfile(e.target.value)}>
-              <option value="">— Sin SNMP</option>
+              <option value="">{deviceTypes.find((t: any) => t.name === type)?.snmp_profile_name ? `Heredar del tipo (${deviceTypes.find((t: any) => t.name === type).snmp_profile_name})` : 'Heredar del tipo (sin perfil)'}</option>
+              <option value="__none__">— Ninguno (sin SNMP)</option>
               {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}
             </select>
           </Field>

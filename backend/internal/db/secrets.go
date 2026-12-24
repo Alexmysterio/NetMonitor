@@ -130,6 +130,31 @@ func EncryptExistingSecrets(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 
+	typeCredRows, err := pool.Query(ctx, `SELECT id, password FROM device_type_credentials`)
+	if err != nil {
+		return err
+	}
+	type deviceTypeCredential struct{ id, password string }
+	var deviceTypeCredentials []deviceTypeCredential
+	for typeCredRows.Next() {
+		var c deviceTypeCredential
+		if typeCredRows.Scan(&c.id, &c.password) == nil {
+			deviceTypeCredentials = append(deviceTypeCredentials, c)
+		}
+	}
+	typeCredRows.Close()
+	for _, c := range deviceTypeCredentials {
+		password, err := maybeEncrypt(c.password)
+		if err != nil {
+			return err
+		}
+		if password != c.password {
+			if _, err := pool.Exec(ctx, `UPDATE device_type_credentials SET password=$2 WHERE id=$1`, c.id, password); err != nil {
+				return err
+			}
+		}
+	}
+
 	var storage string
 	_ = pool.QueryRow(ctx, `SELECT value FROM system_settings WHERE key='reports.storage'`).Scan(&storage)
 	if storage != "" && !secure.IsWrappedJSON(storage) {
@@ -241,6 +266,26 @@ func ValidateSecrets(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 	if err := deviceCredRows.Err(); err != nil {
+		return err
+	}
+
+	typeCredRows, err := pool.Query(ctx, `SELECT device_type_id::text, kind, password FROM device_type_credentials`)
+	if err != nil {
+		return err
+	}
+	defer typeCredRows.Close()
+	for typeCredRows.Next() {
+		var typeID, kind, password string
+		if err := typeCredRows.Scan(&typeID, &kind, &password); err != nil {
+			return err
+		}
+		if secure.IsEncrypted(password) {
+			if _, err := secure.Decrypt(password); err != nil {
+				return fmt.Errorf("credencial genérica %s del tipo %s: la ENCRYPTION_KEY actual no puede descifrarla: %w", kind, typeID, err)
+			}
+		}
+	}
+	if err := typeCredRows.Err(); err != nil {
 		return err
 	}
 

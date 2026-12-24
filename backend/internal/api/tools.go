@@ -56,7 +56,12 @@ func (s *Server) loadSNMPProfile(ctx context.Context, deviceID string) (snmpProf
 		       COALESCE(sp.v3_auth_pass,''), COALESCE(sp.v3_priv_protocol,''), COALESCE(sp.v3_priv_pass,''),
 		       COALESCE(sp.v3_context_name,'')
 		FROM devices d
-		JOIN snmp_profiles sp ON sp.id=d.snmp_profile_id
+		LEFT JOIN device_types dt ON dt.name = d.device_type
+		JOIN snmp_profiles sp ON sp.id = CASE
+			WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+			WHEN d.snmp_profile_mode = 'none' THEN NULL
+			ELSE dt.snmp_profile_id
+		END
 		WHERE d.id=$1
 	`, deviceID).Scan(&ip, &p.Version, &p.Port, &p.Community, &p.V3User, &p.V3SecLevel,
 		&p.V3AuthProto, &p.V3AuthPass, &p.V3PrivProto, &p.V3PrivPass, &p.V3Context)

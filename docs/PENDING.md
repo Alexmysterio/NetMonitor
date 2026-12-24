@@ -190,6 +190,18 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 
 ---
 
+## 10. Mejoras de UI, iconos, avisos y herencia por tipo (2026-12-24)
+
+- [x] **10.1 Popups NOC por severidad**: las alertas críticas mantienen icono rojo, las advertencias ámbar y las recuperaciones/estados correctos muestran borde e icono verdes (`CheckCircle2`); los avisos informativos usan azul.
+- [x] **10.2 Tráfico de enlaces persistente**: el botón de mostrar tráfico SNMP del mapa guarda su estado en `localStorage`, por lo que se mantiene al recargar o volver a entrar.
+- [x] **10.3 Iconos 3D y visor de tipos**: nuevos iconos vectoriales 3D para router, switch, servidor, firewall, punto de acceso, CPE/radio, impresora, SAI/UPS, cámara y genérico; el editor de tipos muestra vista previa en tiempo real y selector de iconos.
+- [x] **10.4 Historial de avisos paginado**: `GET /notification-deliveries` soporta `page`, `page_size`/`limit`, filtros por canal, estado, evento, texto y rango de fechas; la UI de Canales añade paginación, tamaño de página configurable y filtros.
+- [x] **10.5 Filtros en Dispositivos**: la tabla añade filtros por tipo, etiqueta, monitorización activa/pausada y presencia de perfil SNMP efectivo, además de búsqueda y estado.
+- [x] **10.6 Herencia SNMP y credenciales por tipo**: los tipos de dispositivo tienen perfil SNMP genérico y credenciales genéricas Winbox/Web/SSH (`device_type_credentials`, cifradas y rotables). Los dispositivos sin configuración propia heredan del tipo; se puede elegir explícitamente `Ninguno` para bloquear la herencia. Aplicado a dispositivo, poller, enlaces, SNMP Walk/Inventario, descubrimiento L2 y resolución de accesos.
+- [x] **10.7 Migración y verificación**: migración `011_device_type_inheritance.sql`; `go vet`, `go test`, lint, Vitest y build de frontend.
+
+---
+
 ## Registro
 
 - 2026-12-22: creado el documento a partir del análisis del repositorio.
@@ -204,4 +216,5 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 - 2026-12-23: corregido el inspector de dispositivo para conservar la sonda seleccionada entre refrescos en tiempo real y no volver siempre a la sonda Ping; solo cambia si la sonda seleccionada se elimina o deja de existir.
 - 2026-12-23: revisadas las sondas y funciones integradas: los gráficos de servicio usan el valor real con su unidad (CPU y temperatura), los porcentajes se muestran sin decimales, el uptime se muestra formateado sin gráfico ni métricas numéricas (migración 009) y el agente remoto replica el mismo tratamiento.
 - 2026-12-24: corregido el OID de CPU integrado (`hrProcessorLoad` con media de todos los núcleos en lugar del voltaje de 5 V), limpiadas las métricas históricas erróneas de CPU (migración 010) y simplificada la lista de sondas para mostrar solo estado y valor, sin `timeout`, reintentos ni criticidad.
+- 2026-12-24: mejoras de UI y herencia por tipo: popups verdes para recuperaciones, tráfico de enlaces persistente, iconos 3D con visor en tiempo real, historial de avisos paginado con filtros, filtros de tabla en Dispositivos, y perfil SNMP/credenciales genéricas por tipo con herencia y opción `Ninguno` (migración 011).
 

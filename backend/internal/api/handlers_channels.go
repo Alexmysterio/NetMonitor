@@ -217,20 +217,64 @@ func truncateText(value string, limit int) string {
 func (s *Server) listNotificationDeliveries(w http.ResponseWriter, r *http.Request) {
 	channelID := strings.TrimSpace(r.URL.Query().Get("channel_id"))
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	limit := 100
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if n, parseErr := strconv.Atoi(raw); parseErr == nil && n > 0 && n <= 500 {
-			limit = n
+	eventType := strings.TrimSpace(r.URL.Query().Get("event_type"))
+	search := strings.TrimSpace(r.URL.Query().Get("q"))
+	page := 1
+	if raw := strings.TrimSpace(r.URL.Query().Get("page")); raw != "" {
+		if n, parseErr := strconv.Atoi(raw); parseErr == nil && n > 0 {
+			page = n
 		}
 	}
+	pageSize := 25
+	if raw := strings.TrimSpace(r.URL.Query().Get("page_size")); raw != "" {
+		if n, parseErr := strconv.Atoi(raw); parseErr == nil && n > 0 && n <= 500 {
+			pageSize = n
+		}
+	} else if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, parseErr := strconv.Atoi(raw); parseErr == nil && n > 0 && n <= 500 {
+			pageSize = n
+		}
+	}
+	var fromArg, toArg any
+	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
+		t, parseErr := time.Parse(time.RFC3339, raw)
+		if parseErr != nil {
+			writeError(w, http.StatusBadRequest, "from debe ser RFC3339")
+			return
+		}
+		fromArg = t
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("to")); raw != "" {
+		t, parseErr := time.Parse(time.RFC3339, raw)
+		if parseErr != nil {
+			writeError(w, http.StatusBadRequest, "to debe ser RFC3339")
+			return
+		}
+		toArg = t
+	}
+	const where = `
+		WHERE ($1='' OR channel_id::text=$1)
+		  AND ($2='' OR status=$2)
+		  AND ($3='' OR event_type=$3)
+		  AND ($4='' OR channel_name ILIKE '%'||$4||'%' OR channel_type ILIKE '%'||$4||'%'
+		       OR device_name ILIKE '%'||$4||'%' OR title ILIKE '%'||$4||'%' OR error ILIKE '%'||$4||'%')
+		  AND ($5::timestamptz IS NULL OR at >= $5)
+		  AND ($6::timestamptz IS NULL OR at <= $6)
+	`
+	args := []any{channelID, status, eventType, search, fromArg, toArg}
+	var total int
+	if err := s.pool.QueryRow(r.Context(), `SELECT count(*) FROM notification_deliveries `+where, args...).Scan(&total); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	offset := (page - 1) * pageSize
 	rows, err := s.pool.Query(r.Context(), `
 		SELECT id, at, COALESCE(channel_id::text,''), channel_name, channel_type, event_type,
 		       COALESCE(device_id::text,''), device_name, title, status, attempts, error, duration_ms
 		FROM notification_deliveries
-		WHERE ($1='' OR channel_id::text=$1)
-		  AND ($2='' OR status=$2)
-		ORDER BY at DESC LIMIT $3
-	`, channelID, status, limit)
+	`+where+`
+		ORDER BY at DESC LIMIT $7 OFFSET $8
+	`, append(args, pageSize, offset)...)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -240,19 +284,26 @@ func (s *Server) listNotificationDeliveries(w http.ResponseWriter, r *http.Reque
 	for rows.Next() {
 		var id int64
 		var at time.Time
-		var chID, chName, chType, eventType, deviceID, deviceName, title, st, runErr string
+		var chID, chName, chType, eventTypeRow, deviceID, deviceName, title, st, runErr string
 		var attempts, durationMS int
-		if rows.Scan(&id, &at, &chID, &chName, &chType, &eventType, &deviceID, &deviceName,
+		if rows.Scan(&id, &at, &chID, &chName, &chType, &eventTypeRow, &deviceID, &deviceName,
 			&title, &st, &attempts, &runErr, &durationMS) == nil {
 			out = append(out, map[string]any{
 				"id": id, "at": at, "channel_id": chID, "channel_name": chName, "channel_type": chType,
-				"event_type": eventType, "device_id": deviceID, "device_name": deviceName,
+				"event_type": eventTypeRow, "device_id": deviceID, "device_name": deviceName,
 				"title": title, "status": st, "attempts": attempts, "error": runErr,
 				"duration_ms": durationMS,
 			})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": out})
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true, "data": out, "total": total, "page": page,
+		"page_size": pageSize, "total_pages": totalPages,
+	})
 }
 
 func postChannelJSON(ctx context.Context, url string, payload any) error {

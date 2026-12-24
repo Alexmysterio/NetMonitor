@@ -57,7 +57,12 @@ func (p *Poller) pollLinks(ctx context.Context) {
 		       COALESCE(sp.v3_context_name,'')
 		FROM map_links l
 		JOIN devices d ON d.id = l.master_device_id
-		JOIN snmp_profiles sp ON sp.id = d.snmp_profile_id
+		LEFT JOIN device_types dt ON dt.name = d.device_type
+		JOIN snmp_profiles sp ON sp.id = CASE
+			WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+			WHEN d.snmp_profile_mode = 'none' THEN NULL
+			ELSE dt.snmp_profile_id
+		END
 		WHERE l.mastering_type='snmp' AND l.snmp_if_index IS NOT NULL AND d.is_monitoring_enabled=TRUE
 	`)
 	if err != nil {

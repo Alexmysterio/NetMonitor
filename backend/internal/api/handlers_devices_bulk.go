@@ -9,13 +9,14 @@ import (
 )
 
 type bulkDeviceRequest struct {
-	DeviceIDs     []string `json:"device_ids"`
-	Action        string   `json:"action"`
-	SNMPProfileID string   `json:"snmp_profile_id"`
-	Tags          []string `json:"tags"`
-	Enabled       *bool    `json:"enabled"`
-	Note          string   `json:"note"`
-	Duration      int      `json:"duration_minutes"`
+	DeviceIDs       []string `json:"device_ids"`
+	Action          string   `json:"action"`
+	SNMPProfileID   string   `json:"snmp_profile_id"`
+	SNMPProfileMode string   `json:"snmp_profile_mode"`
+	Tags            []string `json:"tags"`
+	Enabled         *bool    `json:"enabled"`
+	Note            string   `json:"note"`
+	Duration        int      `json:"duration_minutes"`
 }
 
 // bulkDevices applies one operation to a set of devices. Every device is
@@ -66,18 +67,36 @@ func (s *Server) bulkDevices(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case "snmp_profile":
 		profileID := strings.TrimSpace(req.SNMPProfileID)
+		mode := strings.ToLower(strings.TrimSpace(req.SNMPProfileMode))
+		if mode == "" {
+			if profileID == "" {
+				mode = "none"
+			} else {
+				mode = "custom"
+			}
+		}
 		var profile any
-		if profileID != "" {
+		switch mode {
+		case "inherit", "none":
+			profileID = ""
+		case "custom":
+			if profileID == "" {
+				writeError(w, http.StatusBadRequest, "indica un perfil SNMP")
+				return
+			}
 			var exists bool
 			if err := s.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM snmp_profiles WHERE id=$1)`, profileID).Scan(&exists); err != nil || !exists {
 				writeError(w, http.StatusBadRequest, "perfil SNMP no encontrado")
 				return
 			}
 			profile = profileID
+		default:
+			writeError(w, http.StatusBadRequest, "snmp_profile_mode no válido")
+			return
 		}
 		ct, err := s.pool.Exec(r.Context(), `
-			UPDATE devices SET snmp_profile_id=$2, updated_at=NOW() WHERE id = ANY($1::uuid[])
-		`, ids, profile)
+			UPDATE devices SET snmp_profile_id=$2, snmp_profile_mode=$3, updated_at=NOW() WHERE id = ANY($1::uuid[])
+		`, ids, profile, mode)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return

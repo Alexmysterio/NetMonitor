@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="a-disc" x1="14" y1="29" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#86efac"/>
+      <stop offset=".45" stop-color="#10b981"/>
+      <stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="a-wave" x1="32" y1="8" x2="32" y2="31" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#34d399"/>
+      <stop offset="1" stop-color="#0d9488"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="54.5" rx="22" ry="4.5" fill="#0f172a" opacity=".14"/>
+  <path d="M17 17C21 12.5 26 10 32 10C38 10 43 12.5 47 17" stroke="url(#a-wave)" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M21.5 22C24.5 19 28 17.5 32 17.5C36 17.5 39.5 19 42.5 22" stroke="#2dd4bf" stroke-width="3" stroke-linecap="round" opacity=".85"/>
+  <circle cx="32" cy="27" r="2.5" fill="#5eead4"/>
+  <path d="M11 32 32 23 53 32 32 41Z" fill="url(#a-disc)" stroke="#065f46" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M11 32 32 41V51L11 42Z" fill="#059669" stroke="#065f46" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M53 32 32 41V51L53 42Z" fill="#34d399" stroke="#047857" stroke-width="1.4" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="4.2" fill="#d1fae5" fill-opacity=".4" stroke="#d1fae5" stroke-opacity=".8" stroke-width="1.3"/>
+  <circle cx="42" cy="41" r="1.5" fill="#fef08a"/>
+  <circle cx="37" cy="43.5" r="1.5" fill="#bbf7d0"/>
+</svg>

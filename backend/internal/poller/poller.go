@@ -241,7 +241,11 @@ func (p *Poller) dispatchDue(ctx context.Context) error {
 			       ds.timeout_ms,
 			       COALESCE(d.poll_down_retries, gp.poll_down_retries, mp.poll_down_retries, ds.down_retries) AS eff_retries,
 			       ds.up_retries, ds.status, ds.current_retry_count, ds.current_up_count, ds.is_critical, ds.affects_device_status,
-			       d.snmp_profile_id,
+			       CASE
+			           WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+			           WHEN d.snmp_profile_mode = 'none' THEN NULL
+			           ELSE dt.snmp_profile_id
+			       END AS snmp_profile_id,
 			       COALESCE(d.poll_agent_id, gp.poll_agent_id, mp.poll_agent_id, d.agent_id) AS agent_id,
 			       d.is_acknowledged, ds.config_overrides::text AS overrides,
 			       COALESCE(sp.version, 'v2c') AS snmp_version, COALESCE(sp.port, 161) AS snmp_port,
@@ -254,8 +258,13 @@ func (p *Poller) dispatchDue(ctx context.Context) error {
 			       ds.last_check_at
 			FROM device_services ds
 			JOIN devices d ON d.id = ds.device_id
+			LEFT JOIN device_types dt ON dt.name = d.device_type
 			JOIN probes p ON p.id = ds.probe_id
-			LEFT JOIN snmp_profiles sp ON sp.id = d.snmp_profile_id
+			LEFT JOIN snmp_profiles sp ON sp.id = CASE
+				WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+				WHEN d.snmp_profile_mode = 'none' THEN NULL
+				ELSE dt.snmp_profile_id
+			END
 			LEFT JOIN LATERAL (
 				SELECT g.poll_interval_sec, g.poll_down_retries, g.poll_agent_id, g.poll_notifications_enabled
 				FROM device_group_members gm JOIN device_groups g ON g.id=gm.group_id

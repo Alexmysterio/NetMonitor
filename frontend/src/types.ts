@@ -256,6 +256,9 @@ export interface Device {
   tags: string[]
   custom_fields: Record<string, unknown>
   snmp_profile_id: string
+  snmp_profile_mode?: 'inherit' | 'custom' | 'none'
+  effective_snmp_profile_id?: string
+  snmp_profile_name?: string
   agent_id?: string
   notes: string
   is_monitoring_enabled: boolean
@@ -549,7 +552,8 @@ export type DeviceCredentialKind = 'winbox' | 'web' | 'ssh' | 'api' | 'other'
 
 export interface DeviceToolAccess {
   kind: DeviceCredentialKind
-  source: 'device' | 'routeros' | 'none'
+  source: 'device' | 'type' | 'routeros' | 'none'
+  mode?: 'custom' | 'inherit' | 'none' | ''
   username: string
   port: number
   use_tls: boolean

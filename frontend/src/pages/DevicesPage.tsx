@@ -19,11 +19,16 @@ export default function DevicesPage() {
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState(params.get('q') || '')
   const [status, setStatus] = useState('')
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('')
+  const [tagFilter, setTagFilter] = useState('')
+  const [monitoringFilter, setMonitoringFilter] = useState('')
+  const [snmpFilter, setSnmpFilter] = useState('')
+  const [tagOptions, setTagOptions] = useState<string[]>([])
   const [selected, setSelected] = useState<Device | null>(null)
   const [detail, setDetail] = useState<Device | null>(null)
   const [bulkSelected, setBulkSelected] = useState<string[]>([])
   const [bulkAction, setBulkAction] = useState('snmp_profile')
-  const [bulkProfileID, setBulkProfileID] = useState('')
+  const [bulkProfileID, setBulkProfileID] = useState('inherit')
   const [bulkTag, setBulkTag] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkError, setBulkError] = useState('')
@@ -33,7 +38,7 @@ export default function DevicesPage() {
   const [ip, setIp] = useState('')
   const [secondary, setSecondary] = useState('')
   const [type, setType] = useState('router')
-  const [profile, setProfile] = useState('')
+  const [profile, setProfile] = useState('inherit')
   const [profiles, setProfiles] = useState<SnmpProfile[]>([])
   const [deviceTypes, setDeviceTypes] = useState<any[]>([])
   const typeLabel = (name: string) => deviceTypes.find((t: any) => t.name === name)?.label || deviceTypeLabel(name)
@@ -45,7 +50,7 @@ export default function DevicesPage() {
   const [allDevices, setAllDevices] = useState<Device[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
   const [edit, setEdit] = useState({
-    name: '', primary_ip: '', secondary_ips: '', dns_name: '', device_type: 'router', snmp_profile_id: '', agent_id: '',
+    name: '', primary_ip: '', secondary_ips: '', dns_name: '', device_type: 'router', snmp_profile_id: '', snmp_profile_mode: 'inherit' as 'inherit' | 'custom' | 'none', agent_id: '',
     tags: '', notes: '', parent_ids: [] as string[], monitoring: true,
     refreshCustom: false, sysRefresh: 300, ifRefresh: 60, ipRefresh: 300, arpRefresh: 300, routeRefresh: 600,
     poll_interval_sec: 0, poll_down_retries: 0, poll_agent_id: '', poll_notifications: -1,
@@ -57,6 +62,10 @@ export default function DevicesPage() {
       const query = new URLSearchParams()
       if (q) query.set('q', q)
       if (status) query.set('status', status)
+      if (deviceTypeFilter) query.set('device_type', deviceTypeFilter)
+      if (tagFilter) query.set('tag', tagFilter)
+      if (monitoringFilter) query.set('monitoring', monitoringFilter)
+      if (snmpFilter) query.set('snmp', snmpFilter)
       const data = await apiGet<Device[]>(`/devices?${query.toString()}`)
       setDevices(data)
     } finally {
@@ -67,7 +76,7 @@ export default function DevicesPage() {
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 200)
     return () => window.clearTimeout(timer)
-  }, [q, status])
+  }, [q, status, deviceTypeFilter, tagFilter, monitoringFilter, snmpFilter])
 
   useEffect(() => {
     if (!refreshKey) return
@@ -78,6 +87,9 @@ export default function DevicesPage() {
   useEffect(() => {
     apiGet<any[]>('/device-types').then(setDeviceTypes).catch(() => {})
     apiGet<SnmpProfile[]>('/snmp-profiles').then(setProfiles).catch(() => {})
+    apiGet<Device[]>('/devices').then(list => {
+      setTagOptions(Array.from(new Set(list.flatMap(d => d.tags || []))).sort((a, b) => a.localeCompare(b)))
+    }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -90,10 +102,7 @@ export default function DevicesPage() {
 
   useEffect(() => {
     if (!createOpen) return
-    apiGet<SnmpProfile[]>('/snmp-profiles').then(p => {
-      setProfiles(p)
-      if (p[0]) setProfile(p[0].id)
-    }).catch(() => {})
+    apiGet<SnmpProfile[]>('/snmp-profiles').then(setProfiles).catch(() => {})
   }, [createOpen])
 
   const openDetail = async (d: Device) => {
@@ -116,12 +125,16 @@ export default function DevicesPage() {
     setSaving(true)
     try {
       if (!name.trim() || !ip.trim()) throw new Error('Nombre e IP son obligatorios')
+      const mode = profile === 'inherit' || profile === 'none' ? profile : 'custom'
       await apiSend('/devices', 'POST', {
         name, primary_ip: ip, secondary_ips: secondary.split(',').map(v => v.trim()).filter(Boolean),
-        device_type: type, snmp_profile_id: profile || null, create_default_ping: true,
+        device_type: type,
+        snmp_profile_mode: mode,
+        snmp_profile_id: mode === 'custom' ? profile : '',
+        create_default_ping: true,
       })
       setCreateOpen(false)
-      setName(''); setIp(''); setSecondary(''); setType('router')
+      setName(''); setIp(''); setSecondary(''); setType('router'); setProfile('inherit')
       await load()
     } catch (e) {
       setError((e as Error).message)
@@ -156,6 +169,7 @@ export default function DevicesPage() {
       dns_name: full.dns_name || '',
       device_type: full.device_type,
       snmp_profile_id: full.snmp_profile_id || '',
+      snmp_profile_mode: full.snmp_profile_mode || (full.snmp_profile_id ? 'custom' : 'inherit'),
       agent_id: full.agent_id || '',
       tags: (full.tags || []).join(', '),
       notes: full.notes || '',
@@ -186,7 +200,8 @@ export default function DevicesPage() {
         secondary_ips: edit.secondary_ips.split(',').map(v => v.trim()).filter(Boolean),
         dns_name: edit.dns_name,
         device_type: edit.device_type,
-        snmp_profile_id: edit.snmp_profile_id,
+        snmp_profile_mode: edit.snmp_profile_mode,
+        snmp_profile_id: edit.snmp_profile_mode === 'custom' ? edit.snmp_profile_id : '',
         agent_id: edit.agent_id,
         tags: edit.tags.split(',').map(t => t.trim()).filter(Boolean),
         notes: edit.notes,
@@ -266,14 +281,15 @@ export default function DevicesPage() {
       setBulkError('Escribe una etiqueta')
       return
     }
-    if (actionName === 'snmp_profile' && !bulkProfileID) {
-      if (!await confirmAction(`¿Quitar el perfil SNMP a ${bulkSelected.length} dispositivos?`, { title: 'Quitar perfil SNMP', confirmLabel: 'Quitar', danger: true })) return
-    }
     setBulkBusy(true)
     try {
       const action = actionName === 'monitoring_on' || actionName === 'monitoring_off' ? 'monitoring' : actionName
       const payload: Record<string, unknown> = { device_ids: bulkSelected, action }
-      if (actionName === 'snmp_profile') payload.snmp_profile_id = bulkProfileID
+      if (actionName === 'snmp_profile') {
+        const mode = bulkProfileID === 'inherit' || bulkProfileID === 'none' ? bulkProfileID : 'custom'
+        payload.snmp_profile_mode = mode
+        payload.snmp_profile_id = mode === 'custom' ? bulkProfileID : ''
+      }
       if (actionName === 'tags_add' || actionName === 'tags_remove') payload.tags = [bulkTag.trim()]
       if (action === 'monitoring') payload.enabled = actionName === 'monitoring_on'
       const res = await apiSend<{ updated?: number; deleted?: number }>('/devices/bulk', 'POST', payload)
@@ -303,6 +319,15 @@ export default function DevicesPage() {
       down: devices.filter(d => d.status === 'down' || d.status === 'acknowledged').length,
     }
   }, [devices])
+  const defaultProfileLabel = (typeName: string) => {
+    const name = deviceTypes.find((t: any) => t.name === typeName)?.snmp_profile_name
+    return name ? `Heredar del tipo (${name})` : 'Heredar del tipo (sin perfil)'
+  }
+  const editProfileValue = edit.snmp_profile_mode === 'custom' ? edit.snmp_profile_id : edit.snmp_profile_mode
+  const hasDeviceFilters = Boolean(q || status || deviceTypeFilter || tagFilter || monitoringFilter || snmpFilter)
+  const clearDeviceFilters = () => {
+    setQ(''); setStatus(''); setDeviceTypeFilter(''); setTagFilter(''); setMonitoringFilter(''); setSnmpFilter('')
+  }
 
   return (
     <div className="page">
@@ -316,7 +341,7 @@ export default function DevicesPage() {
           <div className="page-stat"><b className="ok">{counts.up}</b><span>operativos</span></div>
           <div className="page-stat"><b className="warn">{counts.warning}</b><span>avisos</span></div>
           <div className="page-stat"><b className="danger">{counts.down}</b><span>caídos</span></div>
-          {canEdit && <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus size={15} /> Nuevo dispositivo</Button>}
+          {canEdit && <Button variant="primary" onClick={() => { setProfile('inherit'); setCreateOpen(true) }}><Plus size={15} /> Nuevo dispositivo</Button>}
         </div>
       </div>
 
@@ -333,6 +358,28 @@ export default function DevicesPage() {
               </button>
             ))}
           </div>
+        </div>
+        <div className="table-toolbar devices-filter-bar">
+          <select className="input" value={deviceTypeFilter} onChange={e => setDeviceTypeFilter(e.target.value)} aria-label="Filtrar por tipo">
+            <option value="">Todos los tipos</option>
+            {deviceTypes.map((t: any) => <option key={t.id} value={t.name}>{t.label}</option>)}
+          </select>
+          <select className="input" value={tagFilter} onChange={e => setTagFilter(e.target.value)} aria-label="Filtrar por etiqueta">
+            <option value="">Todas las etiquetas</option>
+            {tagOptions.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+          </select>
+          <select className="input" value={monitoringFilter} onChange={e => setMonitoringFilter(e.target.value)} aria-label="Filtrar por monitorización">
+            <option value="">Monitorización: todas</option>
+            <option value="active">Monitorización activa</option>
+            <option value="paused">Monitorización pausada</option>
+          </select>
+          <select className="input" value={snmpFilter} onChange={e => setSnmpFilter(e.target.value)} aria-label="Filtrar por SNMP">
+            <option value="">SNMP: todos</option>
+            <option value="with">Con perfil SNMP</option>
+            <option value="without">Sin perfil SNMP</option>
+          </select>
+          {hasDeviceFilters && <Button variant="ghost" size="sm" onClick={clearDeviceFilters}>Limpiar filtros</Button>}
+          <span className="muted small">{devices.length} dispositivos</span>
         </div>
 
         {canEdit && bulkSelected.length > 0 && (
@@ -351,11 +398,11 @@ export default function DevicesPage() {
             </select>
             {bulkAction === 'snmp_profile' && (
               <select className="input bulk-profile" aria-label="Perfil SNMP" value={bulkProfileID} onChange={e => setBulkProfileID(e.target.value)}>
-                <option value="">Sin perfil</option>
+                <option value="inherit">Heredar del tipo</option>
+                <option value="none">— Ninguno (sin SNMP)</option>
                 {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}
               </select>
             )}
-            {bulkAction === 'snmp_profile' && !profiles.length && <span className="muted small">No hay perfiles SNMP</span>}
             {(bulkAction === 'tags_add' || bulkAction === 'tags_remove') && (
               <input className="input bulk-tag" value={bulkTag} onChange={e => setBulkTag(e.target.value)} placeholder="Etiqueta" aria-label="Etiqueta" />
             )}
@@ -426,7 +473,7 @@ export default function DevicesPage() {
                 {canEdit && <Button variant="secondary" size="sm" onClick={() => ack(detail)}><Check size={14} /> {detail.is_acknowledged ? 'Quitar ack' : 'Reconocer'}</Button>}
                 {canEdit && <Button variant="secondary" size="sm" onClick={() => poll(detail.id)}><RefreshCcw size={14} /> Sondear</Button>}
                 {canEdit && <Button variant="secondary" size="sm" onClick={() => setToolsOpen(true)}><Wrench size={14} /> Diagnóstico</Button>}
-                <Button variant="secondary" size="sm" disabled={!detail.snmp_profile_id} onClick={() => setSnmpOpen(true)} title={detail.snmp_profile_id ? 'Inventario SNMP' : 'Sin perfil SNMP'}><Database size={14} /> SNMP</Button>
+                <Button variant="secondary" size="sm" disabled={!detail.effective_snmp_profile_id} onClick={() => setSnmpOpen(true)} title={detail.effective_snmp_profile_id ? `Inventario SNMP${detail.snmp_profile_name ? ` · ${detail.snmp_profile_name}` : ''}` : 'Sin perfil SNMP'}><Database size={14} /> SNMP</Button>
                 {canEdit && <Button variant="secondary" size="sm" onClick={() => openEdit(detail)}><Pencil size={14} /> Editar</Button>}
                 {canEdit && <Button variant="danger" size="sm" onClick={() => void removeDevice(detail)} disabled={saving}><Trash2 size={14} /> Eliminar</Button>}
               </div>
@@ -435,6 +482,7 @@ export default function DevicesPage() {
               <KeyValue k="Dirección IP" v={detail.primary_ip} mono />
               {detail.secondary_ips?.length ? <KeyValue k="IPs secundarias" v={detail.secondary_ips.join(', ')} mono /> : null}
               <KeyValue k="Tipo" v={typeLabel(detail.device_type)} />
+              <KeyValue k="Perfil SNMP" v={detail.snmp_profile_name || (detail.snmp_profile_mode === 'none' ? 'Ninguno' : detail.snmp_profile_mode === 'inherit' ? 'Heredar del tipo (sin perfil)' : '—')} />
               <KeyValue k="MAC" v={detail.mac_address || '—'} mono />
               <KeyValue k="Última vez arriba" v={timeAgo(detail.last_seen_up_at)} />
               <KeyValue k="Cambio de estado" v={timeAgo(detail.last_status_change_at)} />
@@ -480,7 +528,17 @@ export default function DevicesPage() {
           <Field label="IPs secundarias" hint="Separadas por comas."><input className="input mono" value={edit.secondary_ips} onChange={e => setEdit({ ...edit, secondary_ips: e.target.value })} /></Field>
           <Field label="DNS"><input className="input" value={edit.dns_name} onChange={e => setEdit({ ...edit, dns_name: e.target.value })} /></Field>
           <Field label="Tipo"><select className="input" value={edit.device_type} onChange={e => setEdit({ ...edit, device_type: e.target.value })}>{deviceTypes.map((t: any) => <option key={t.name} value={t.name}>{t.label}</option>)}</select></Field>
-          <Field label="Perfil SNMP"><select className="input" value={edit.snmp_profile_id} onChange={e => setEdit({ ...edit, snmp_profile_id: e.target.value })}><option value="">— Sin SNMP</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}</select></Field>
+          <Field label="Perfil SNMP" hint="Hereda el perfil genérico del tipo si no eliges uno propio.">
+            <select className="input" value={editProfileValue} onChange={e => {
+              const value = e.target.value
+              if (value === 'inherit' || value === 'none') setEdit({ ...edit, snmp_profile_mode: value, snmp_profile_id: '' })
+              else setEdit({ ...edit, snmp_profile_mode: 'custom', snmp_profile_id: value })
+            }}>
+              <option value="inherit">{defaultProfileLabel(edit.device_type)}</option>
+              <option value="none">— Ninguno (sin SNMP)</option>
+              {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}
+            </select>
+          </Field>
           <label className="check-label"><input type="checkbox" checked={edit.refreshCustom} onChange={e => setEdit({ ...edit, refreshCustom: e.target.checked })} /> Usar intervalos SNMP propios (si no, hereda los globales)</label>
           <Field label="Refresco sistema (s)" hint="0 = solo manual"><input className="input" type="number" min={0} max={86400} disabled={!edit.refreshCustom} value={edit.sysRefresh} onChange={e => setEdit({ ...edit, sysRefresh: Number(e.target.value) })} /></Field>
           <Field label="Refresco interfaces (s)" hint="0 = solo manual"><input className="input" type="number" min={0} max={86400} disabled={!edit.refreshCustom} value={edit.ifRefresh} onChange={e => setEdit({ ...edit, ifRefresh: Number(e.target.value) })} /></Field>
@@ -518,7 +576,13 @@ export default function DevicesPage() {
           <Field label="IP / host"><input className="input mono" value={ip} onChange={e => setIp(e.target.value)} placeholder="10.0.0.10" /></Field>
           <Field label="IPs secundarias" hint="Opcional, separadas por comas."><input className="input mono" value={secondary} onChange={e => setSecondary(e.target.value)} placeholder="10.0.0.11" /></Field>
           <Field label="Tipo"><select className="input" value={type} onChange={e => setType(e.target.value)}>{deviceTypes.map((t: any) => <option key={t.name} value={t.name}>{t.label}</option>)}</select></Field>
-          <Field label="Perfil SNMP"><select className="input" value={profile} onChange={e => setProfile(e.target.value)}><option value="">— Sin SNMP</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}</select></Field>
+          <Field label="Perfil SNMP" hint="Hereda el perfil genérico del tipo si no eliges uno propio.">
+            <select className="input" value={profile} onChange={e => setProfile(e.target.value)}>
+              <option value="inherit">{defaultProfileLabel(type)}</option>
+              <option value="none">— Ninguno (sin SNMP)</option>
+              {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}
+            </select>
+          </Field>
         </div>
         {error && <div className="form-error">{error}</div>}
       </Modal>

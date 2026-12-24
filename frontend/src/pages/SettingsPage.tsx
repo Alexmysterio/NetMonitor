@@ -1,11 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, AlertTriangle, Bell, BellRing, BookOpen, Check, Copy, Globe, KeyRound, Mail, MessageSquare, Pause, Pencil, Play, Plus, Radio, RefreshCw, ScrollText, Send, Server, Shield, SlidersHorizontal, Trash2, UserRound, Webhook } from 'lucide-react'
-import { apiGet, apiSend, apiUpload, getUser } from '../api'
+import { Activity, AlertTriangle, Bell, BellRing, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Globe, KeyRound, Mail, MessageSquare, Monitor, Pause, Pencil, Play, Plus, Radio, RefreshCw, ScrollText, Search, Send, Server, Shield, SlidersHorizontal, Terminal, Trash2, UserRound, Webhook } from 'lucide-react'
+import { api, apiGet, apiSend, apiUpload, getUser } from '../api'
 import { confirmAction } from '../confirm'
-import type { Agent, NotificationChannel, NotificationDelivery, SnmpProfile } from '../types'
+import type { Agent, DeviceCredentialKind, NotificationChannel, NotificationDelivery, SnmpProfile } from '../types'
 import { Button, EmptyState, Field, IconButton, Modal, Spinner, StatusBadge } from '../ui'
+import NodeIcon, { ICON_OPTIONS } from '../components/NodeIcon'
 
 const DAY_LABELS = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
+const DELIVERY_PAGE_SIZES = [10, 25, 50, 100]
+const DELIVERY_EVENTS = [
+  ['down', 'Caída'],
+  ['warning', 'Advertencia'],
+  ['recovered', 'Recuperación'],
+  ['flapping', 'Oscilación'],
+  ['acknowledged', 'Reconocimiento'],
+  ['snmp_trap', 'Trap SNMP'],
+  ['test', 'Prueba'],
+]
+const TYPE_CRED_KINDS: DeviceCredentialKind[] = ['winbox', 'web', 'ssh']
+const TYPE_CRED_LABEL: Record<string, string> = { winbox: 'Winbox', web: 'Web / HTTP', ssh: 'SSH' }
+const TYPE_CRED_ICON: Record<string, React.ReactNode> = {
+  winbox: <Monitor size={14} />,
+  web: <Globe size={14} />,
+  ssh: <Terminal size={14} />,
+}
 
 function scheduleLabel(value: any): string {
   if (!value) return 'Siempre'
@@ -120,7 +138,11 @@ export default function SettingsPage() {
   const [probes, setProbes] = useState<any[]>([])
   const [typeOpen, setTypeOpen] = useState(false)
   const [typeEditing, setTypeEditing] = useState<any | null>(null)
-  const [typeForm, setTypeForm] = useState({ name: '', label: '', icon: '', shape: 'rounded_rect', color: '#2563eb', description: '', probe_ids: [] as string[] })
+  const [typeForm, setTypeForm] = useState({ name: '', label: '', icon: 'generic', shape: 'rounded_rect', color: '#2563eb', description: '', probe_ids: [] as string[], snmp_profile_id: '' })
+  const [typeCredentials, setTypeCredentials] = useState<any[]>([])
+  const [typeCredKind, setTypeCredKind] = useState<DeviceCredentialKind | ''>('')
+  const [typeCredForm, setTypeCredForm] = useState({ username: '', password: '', port: 0, use_tls: false, path: '', notes: '' })
+  const [typeCredSaving, setTypeCredSaving] = useState(false)
   const [digestOpen, setDigestOpen] = useState(false)
   const [digestEditing, setDigestEditing] = useState<any | null>(null)
   const [digestForm, setDigestForm] = useState({ name: '', interval: 60, channels: [] as string[], enabled: true })
@@ -131,6 +153,15 @@ export default function SettingsPage() {
   const [soundUploading, setSoundUploading] = useState(false)
   const [channelOpen, setChannelOpen] = useState(false)
   const [deliveries, setDeliveries] = useState<NotificationDelivery[]>([])
+  const [deliveryTotal, setDeliveryTotal] = useState(0)
+  const [deliveryPage, setDeliveryPage] = useState(1)
+  const [deliveryPageSize, setDeliveryPageSize] = useState(() => {
+    const saved = Number(localStorage.getItem('netmonitor.deliveriesPageSize'))
+    return DELIVERY_PAGE_SIZES.includes(saved) ? saved : 25
+  })
+  const [deliveryLoading, setDeliveryLoading] = useState(false)
+  const [deliverySearch, setDeliverySearch] = useState('')
+  const [deliveryFilters, setDeliveryFilters] = useState({ channel_id: '', status: '', event_type: '', q: '', from: '', to: '' })
   const [profileOpen, setProfileOpen] = useState(false)
   const [ruleOpen, setRuleOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
@@ -257,13 +288,56 @@ export default function SettingsPage() {
     }
   }, [tab, isAdmin])
 
-  const loadDeliveries = () => {
+  const loadDeliveries = async () => {
     if (!isAdmin) return
-    apiGet<NotificationDelivery[]>('/notification-deliveries?limit=80').then(setDeliveries).catch(() => {})
+    setDeliveryLoading(true)
+    try {
+      const params = new URLSearchParams({
+        page: String(deliveryPage),
+        page_size: String(deliveryPageSize),
+      })
+      if (deliveryFilters.channel_id) params.set('channel_id', deliveryFilters.channel_id)
+      if (deliveryFilters.status) params.set('status', deliveryFilters.status)
+      if (deliveryFilters.event_type) params.set('event_type', deliveryFilters.event_type)
+      if (deliveryFilters.q) params.set('q', deliveryFilters.q)
+      if (deliveryFilters.from) params.set('from', new Date(`${deliveryFilters.from}T00:00:00`).toISOString())
+      if (deliveryFilters.to) params.set('to', new Date(`${deliveryFilters.to}T23:59:59.999`).toISOString())
+      const res = await api<{ success: boolean; data: NotificationDelivery[]; total: number }>(`/notification-deliveries?${params.toString()}`)
+      setDeliveries(res.data || [])
+      setDeliveryTotal(res.total || 0)
+    } catch {
+      setDeliveries([])
+      setDeliveryTotal(0)
+    } finally {
+      setDeliveryLoading(false)
+    }
   }
   useEffect(() => {
-    if (tab === 'channels' && isAdmin) loadDeliveries()
-  }, [tab, isAdmin])
+    if (tab === 'channels' && isAdmin) void loadDeliveries()
+  }, [tab, isAdmin, deliveryPage, deliveryPageSize, deliveryFilters.channel_id, deliveryFilters.status, deliveryFilters.event_type, deliveryFilters.q, deliveryFilters.from, deliveryFilters.to])
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDeliveryFilters(prev => prev.q === deliverySearch.trim() ? prev : { ...prev, q: deliverySearch.trim() })
+      setDeliveryPage(1)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [deliverySearch])
+  const updateDeliveryFilter = (patch: Partial<typeof deliveryFilters>) => {
+    setDeliveryFilters(prev => ({ ...prev, ...patch }))
+    setDeliveryPage(1)
+  }
+  const clearDeliveryFilters = () => {
+    setDeliverySearch('')
+    setDeliveryFilters({ channel_id: '', status: '', event_type: '', q: '', from: '', to: '' })
+    setDeliveryPage(1)
+  }
+  const changeDeliveryPageSize = (size: number) => {
+    setDeliveryPageSize(size)
+    localStorage.setItem('netmonitor.deliveriesPageSize', String(size))
+    setDeliveryPage(1)
+  }
+  const deliveryTotalPages = Math.max(1, Math.ceil(deliveryTotal / deliveryPageSize))
+  const hasDeliveryFilters = Boolean(deliveryFilters.channel_id || deliveryFilters.status || deliveryFilters.event_type || deliveryFilters.q || deliveryFilters.from || deliveryFilters.to)
 
   useEffect(() => {
     if (tab === 'groups' && isAdmin) {
@@ -572,12 +646,27 @@ export default function SettingsPage() {
     setDigestRules(await apiGet<any[]>('/digest-rules'))
   }
 
+  const loadTypeCredentials = async (typeID: string) => {
+    try {
+      setTypeCredentials(await apiGet<any[]>(`/device-types/${typeID}/credentials`))
+    } catch {
+      setTypeCredentials([])
+    }
+  }
+
   const openTypeModal = (typ?: any) => {
     setError('')
     setTypeEditing(typ || null)
+    setTypeCredKind('')
+    setTypeCredentials([])
     setTypeForm(typ
-      ? { name: typ.name, label: typ.label, icon: typ.icon || '', shape: typ.shape || 'rounded_rect', color: typ.color || '#2563eb', description: typ.description || '', probe_ids: typ.probe_ids || [] }
-      : { name: '', label: '', icon: '', shape: 'rounded_rect', color: '#2563eb', description: '', probe_ids: [] })
+      ? {
+          name: typ.name, label: typ.label, icon: typ.icon || 'generic', shape: typ.shape || 'rounded_rect',
+          color: typ.color || '#2563eb', description: typ.description || '', probe_ids: typ.probe_ids || [],
+          snmp_profile_id: typ.snmp_profile_id || '',
+        }
+      : { name: '', label: '', icon: 'generic', shape: 'rounded_rect', color: '#2563eb', description: '', probe_ids: [], snmp_profile_id: '' })
+    if (typ?.id) void loadTypeCredentials(typ.id)
     setTypeOpen(true)
   }
 
@@ -588,8 +677,48 @@ export default function SettingsPage() {
       if (typeEditing) await apiSend(`/device-types/${typeEditing.id}`, 'PUT', payload)
       else await apiSend('/device-types', 'POST', payload)
       setTypeOpen(false); setTypeEditing(null)
+      setTypeCredentials([]); setTypeCredKind('')
       setDeviceTypes(await apiGet<any[]>('/device-types'))
     } catch (e) { setError((e as Error).message) } finally { setSaving(false) }
+  }
+
+  const openTypeCredEditor = (kind: DeviceCredentialKind) => {
+    const current = typeCredentials.find(item => item.kind === kind)
+    setError('')
+    setTypeCredForm({
+      username: current?.username || '',
+      password: '',
+      port: current?.port || 0,
+      use_tls: Boolean(current?.use_tls),
+      path: current?.path || '',
+      notes: current?.notes || '',
+    })
+    setTypeCredKind(kind)
+  }
+
+  const saveTypeCredential = async () => {
+    if (!typeEditing || !typeCredKind) return
+    setTypeCredSaving(true); setError('')
+    try {
+      const payload: Record<string, unknown> = { ...typeCredForm }
+      if (typeCredForm.password) payload.password = typeCredForm.password
+      await apiSend(`/device-types/${typeEditing.id}/credentials/${typeCredKind}`, 'PUT', payload)
+      await loadTypeCredentials(typeEditing.id)
+      setTypeCredKind('')
+    } catch (e) { setError((e as Error).message) } finally { setTypeCredSaving(false) }
+  }
+
+  const deleteTypeCredential = async (kind: DeviceCredentialKind) => {
+    if (!typeEditing) return
+    if (!await confirmAction(`¿Quitar la credencial genérica ${TYPE_CRED_LABEL[kind]} de este tipo?`, {
+      title: 'Quitar credencial genérica', confirmLabel: 'Quitar', danger: true,
+    })) return
+    setTypeCredSaving(true); setError('')
+    try {
+      await apiSend(`/device-types/${typeEditing.id}/credentials/${kind}`, 'DELETE')
+      await loadTypeCredentials(typeEditing.id)
+      if (typeCredKind === kind) setTypeCredKind('')
+    } catch (e) { setError((e as Error).message) } finally { setTypeCredSaving(false) }
   }
 
   const deleteType = async (typ: any) => {
@@ -954,16 +1083,51 @@ export default function SettingsPage() {
             {!channels.length && <EmptyState title="Sin canales" message="Añade un canal para recibir avisos." icon={<Bell size={24} />} />}
           </div>
           {isAdmin && (
-            <div className="table-card" style={{ marginTop: 16 }}>
-              <div className="table-toolbar">
-                <span className="muted small">Historial de entregas y pruebas (últimas 80)</span>
-                <Button variant="secondary" size="sm" onClick={loadDeliveries}><RefreshCw size={13} /> Actualizar</Button>
+            <div className="table-card delivery-card" style={{ marginTop: 16 }}>
+              <div className="table-toolbar delivery-toolbar">
+                <div className="delivery-toolbar-title">
+                  <b>Historial de avisos</b>
+                  <span className="muted small">{deliveryTotal} entregas</span>
+                </div>
+                <div className="delivery-filters">
+                  <div className="search-inline delivery-search">
+                    <Search size={14} />
+                    <input className="input" value={deliverySearch} onChange={e => setDeliverySearch(e.target.value)} placeholder="Buscar canal, dispositivo, título o error…" />
+                  </div>
+                  <select className="input" value={deliveryFilters.channel_id} onChange={e => updateDeliveryFilter({ channel_id: e.target.value })} aria-label="Filtrar por canal">
+                    <option value="">Todos los canales</option>
+                    {channels.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                  <select className="input" value={deliveryFilters.status} onChange={e => updateDeliveryFilter({ status: e.target.value })} aria-label="Filtrar por estado">
+                    <option value="">Todos los estados</option>
+                    <option value="success">Correcto</option>
+                    <option value="failed">Fallido</option>
+                    <option value="skipped">Omitido</option>
+                  </select>
+                  <select className="input" value={deliveryFilters.event_type} onChange={e => updateDeliveryFilter({ event_type: e.target.value })} aria-label="Filtrar por evento">
+                    <option value="">Todos los eventos</option>
+                    {DELIVERY_EVENTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                  <input className="input" type="date" value={deliveryFilters.from} onChange={e => updateDeliveryFilter({ from: e.target.value })} aria-label="Desde" title="Desde" />
+                  <input className="input" type="date" value={deliveryFilters.to} onChange={e => updateDeliveryFilter({ to: e.target.value })} aria-label="Hasta" title="Hasta" />
+                  {hasDeliveryFilters && <Button variant="ghost" size="sm" onClick={clearDeliveryFilters}>Limpiar</Button>}
+                </div>
+                <div className="delivery-toolbar-actions">
+                  <label className="delivery-page-size">Por página
+                    <select className="input" value={deliveryPageSize} onChange={e => changeDeliveryPageSize(Number(e.target.value))}>
+                      {DELIVERY_PAGE_SIZES.map(size => <option key={size} value={size}>{size}</option>)}
+                    </select>
+                  </label>
+                  <Button variant="secondary" size="sm" onClick={() => void loadDeliveries()} disabled={deliveryLoading}>
+                    <RefreshCw size={13} /> {deliveryLoading ? 'Cargando…' : 'Actualizar'}
+                  </Button>
+                </div>
               </div>
               <div className="data-table">
                 <div className="data-row head"><span>Estado</span><span>Canal</span><span>Evento</span><span>Intentos</span><span>Duración</span><span>Fecha</span></div>
                 {deliveries.map(d => (
                   <div className="data-row" key={d.id}>
-                    <span><StatusBadge status={d.status === 'success' ? 'up' : d.status === 'failed' ? 'down' : 'disabled'} text={d.status} /></span>
+                    <span><StatusBadge status={d.status === 'success' ? 'up' : d.status === 'failed' ? 'down' : 'disabled'} text={d.status === 'success' ? 'Correcto' : d.status === 'failed' ? 'Fallido' : 'Omitido'} /></span>
                     <span className="cell-main"><b>{d.channel_name || d.channel_type}</b><small>{d.channel_type}{d.title ? ` · ${d.title}` : ''}</small></span>
                     <span className="cell-main"><b>{d.event_type || '—'}</b><small>{d.device_name || d.error || 'Sin error'}</small></span>
                     <span className="mono">{d.attempts}</span>
@@ -971,7 +1135,18 @@ export default function SettingsPage() {
                     <span className="muted small">{new Date(d.at).toLocaleString('es-ES')}</span>
                   </div>
                 ))}
-                {!deliveries.length && <EmptyState title="Sin entregas registradas" message="Las notificaciones y las pruebas de canal aparecerán aquí." icon={<Bell size={22} />} />}
+                {!deliveries.length && !deliveryLoading && <EmptyState title="Sin entregas registradas" message={hasDeliveryFilters ? 'No hay entregas que coincidan con los filtros.' : 'Las notificaciones y las pruebas de canal aparecerán aquí.'} icon={<Bell size={22} />} />}
+                {deliveryLoading && !deliveries.length && <div className="page-center"><Spinner label="Cargando avisos" /></div>}
+              </div>
+              <div className="pagination">
+                <span className="muted small">
+                  Mostrando {deliveries.length ? `${(deliveryPage - 1) * deliveryPageSize + 1}–${(deliveryPage - 1) * deliveryPageSize + deliveries.length}` : '0'} de {deliveryTotal}
+                </span>
+                <div className="pagination-controls">
+                  <Button variant="secondary" size="sm" disabled={deliveryPage <= 1 || deliveryLoading} onClick={() => setDeliveryPage(p => Math.max(1, p - 1))}><ChevronLeft size={13} /> Anterior</Button>
+                  <span className="pagination-page">Página {deliveryPage} de {deliveryTotalPages}</span>
+                  <Button variant="secondary" size="sm" disabled={deliveryPage >= deliveryTotalPages || deliveryLoading} onClick={() => setDeliveryPage(p => Math.min(deliveryTotalPages, p + 1))}>Siguiente <ChevronRight size={13} /></Button>
+                </div>
               </div>
             </div>
           )}
@@ -1075,8 +1250,10 @@ export default function SettingsPage() {
           {error && <div className="service-error"><AlertTriangle size={13} /> {error}</div>}
           {deviceTypes.map(t => (
             <div className="rule-row" key={t.id}>
-              <span className="map-tree-status" style={{ background: t.color || '#2563eb', width: 12, height: 12, borderRadius: 99 }} />
-              <div className="rule-main"><b>{t.label}</b><span>{t.name} · forma {t.shape} · {t.probe_ids?.length ? `${t.probe_ids.length} sondas por defecto` : 'sin sondas por defecto'}{t.description ? ` · ${t.description}` : ''}</span></div>
+              <div className="type-list-icon" style={{ background: `${t.color || '#2563eb'}18`, borderColor: `${t.color || '#2563eb'}55` }}>
+                <NodeIcon name={t.icon || t.name} size={30} />
+              </div>
+              <div className="rule-main"><b>{t.label}</b><span>{t.name} · forma {t.shape} · {t.probe_ids?.length ? `${t.probe_ids.length} sondas por defecto` : 'sin sondas por defecto'} · {t.snmp_profile_name ? `SNMP genérico: ${t.snmp_profile_name}` : 'sin perfil SNMP genérico'}{t.description ? ` · ${t.description}` : ''}</span></div>
               {t.is_builtin && <span className="builtin-pill">built-in</span>}
               <Button variant="secondary" size="sm" onClick={() => openTypeModal(t)}><Pencil size={13} /> Editar</Button>
               <Button variant="danger" size="sm" onClick={() => deleteType(t)}><Trash2 size={13} /></Button>
@@ -1421,14 +1598,50 @@ export default function SettingsPage() {
         </div>
       </Modal>
 
-      <Modal open={typeOpen} onClose={() => { setTypeOpen(false); setTypeEditing(null) }} title={typeEditing ? 'Editar tipo de equipo' : 'Nuevo tipo de equipo'} subtitle="Nombre interno, etiqueta visible, forma y color." footer={<><Button variant="ghost" onClick={() => { setTypeOpen(false); setTypeEditing(null) }}>Cancelar</Button><Button variant="primary" onClick={saveType} disabled={saving}>{saving ? 'Guardando…' : typeEditing ? 'Guardar cambios' : 'Crear tipo'}</Button></>}>
+      <Modal open={typeOpen} onClose={() => { setTypeOpen(false); setTypeEditing(null); setTypeCredKind('') }} title={typeEditing ? 'Editar tipo de equipo' : 'Nuevo tipo de equipo'} subtitle="Nombre, etiqueta, icono, perfil SNMP y credenciales genéricas." width={760} footer={<><Button variant="ghost" onClick={() => { setTypeOpen(false); setTypeEditing(null); setTypeCredKind('') }}>Cancelar</Button><Button variant="primary" onClick={saveType} disabled={saving}>{saving ? 'Guardando…' : typeEditing ? 'Guardar cambios' : 'Crear tipo'}</Button></>}>
+        <div className="type-preview-row">
+          <div className="type-icon-preview" style={{
+            borderColor: typeForm.color || '#2563eb',
+            background: `${typeForm.color || '#2563eb'}14`,
+            borderRadius: typeForm.shape === 'circle' ? '50%' : typeForm.shape === 'pill' ? '999px' : typeForm.shape === 'square' ? '10px' : '18px',
+          }}>
+            <NodeIcon name={typeForm.icon || typeForm.name || 'generic'} size={58} />
+          </div>
+          <div className="type-preview-info">
+            <span className="eyebrow">Vista previa en tiempo real</span>
+            <b>{typeForm.label || 'Nombre del tipo'}</b>
+            <span>{typeForm.name || 'nombre_interno'} · {typeForm.icon || 'sin icono'}</span>
+          </div>
+        </div>
         <div className="form-grid two">
           <Field label="Nombre interno" hint="Sin espacios; se usa en la API."><input className="input mono" value={typeForm.name} disabled={!!typeEditing} onChange={e => setTypeForm({ ...typeForm, name: e.target.value })} placeholder="olt" /></Field>
           <Field label="Etiqueta"><input className="input" value={typeForm.label} onChange={e => setTypeForm({ ...typeForm, label: e.target.value })} placeholder="OLT" /></Field>
-          <Field label="Icono" hint="Cisco/Lucide (router, switch, wifi…) o custom:mi-icono.svg"><input className="input" value={typeForm.icon} onChange={e => setTypeForm({ ...typeForm, icon: e.target.value })} placeholder="router, wifi, custom:mi-icono.svg" /></Field>
           <Field label="Forma"><select className="input" value={typeForm.shape} onChange={e => setTypeForm({ ...typeForm, shape: e.target.value })}><option value="rounded_rect">Rectángulo</option><option value="square">Cuadrado</option><option value="circle">Círculo</option><option value="pill">Cápsula</option><option value="diamond">Rombo</option><option value="hexagon">Hexágono</option></select></Field>
           <Field label="Color"><input className="input" type="color" value={typeForm.color} onChange={e => setTypeForm({ ...typeForm, color: e.target.value })} /></Field>
+          <Field label="Icono" hint="Elige uno del catálogo o escribe custom:mi-icono.svg"><input className="input" value={typeForm.icon} onChange={e => setTypeForm({ ...typeForm, icon: e.target.value })} placeholder="router, gateway, custom:mi-icono.svg" /></Field>
+          <Field label="Perfil SNMP genérico" hint="Los dispositivos de este tipo sin perfil propio lo heredan.">
+            <select className="input" value={typeForm.snmp_profile_id} onChange={e => setTypeForm({ ...typeForm, snmp_profile_id: e.target.value })}>
+              <option value="">— Ninguno (sin perfil genérico)</option>
+              {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}
+            </select>
+          </Field>
         </div>
+        <Field label="Catálogo de iconos 3D" hint="Haz clic para aplicar el icono; la vista previa se actualiza al instante.">
+          <div className="icon-picker-grid">
+            {ICON_OPTIONS.map(option => (
+              <button
+                type="button"
+                key={option.value}
+                className={`icon-picker-option ${typeForm.icon === option.value ? 'active' : ''}`}
+                onClick={() => setTypeForm({ ...typeForm, icon: option.value })}
+                title={option.label}
+              >
+                <NodeIcon name={option.value} size={34} />
+                <span>{option.label}</span>
+              </button>
+            ))}
+          </div>
+        </Field>
         <Field label="Descripción"><input className="input" value={typeForm.description} onChange={e => setTypeForm({ ...typeForm, description: e.target.value })} /></Field>
         <Field label={`Sondas por defecto (${typeForm.probe_ids.length})`} hint="Se crean automáticamente al añadir un dispositivo de este tipo. La sonda Ping se sigue creando si no está incluida.">
           <div className="parent-picker" style={{ maxHeight: 220, overflowY: 'auto' }}>
@@ -1443,6 +1656,52 @@ export default function SettingsPage() {
             {!probes.length && <span className="muted small">No hay sondas disponibles.</span>}
           </div>
         </Field>
+        <div className="section-label">Credenciales genéricas del tipo</div>
+        {!typeEditing ? (
+          <div className="muted small">Guarda el tipo y vuelve a abrirlo en Editar para configurar sus credenciales genéricas.</div>
+        ) : (
+          <div className="type-cred-list">
+            {TYPE_CRED_KINDS.map(kind => {
+              const item = typeCredentials.find(entry => entry.kind === kind)
+              const open = typeCredKind === kind
+              return (
+                <div className={`type-cred-row ${open ? 'open' : ''}`} key={kind}>
+                  <div className="type-cred-head">
+                    <span className="type-cred-icon">{TYPE_CRED_ICON[kind]}</span>
+                    <div className="type-cred-info">
+                      <b>{TYPE_CRED_LABEL[kind]}</b>
+                      <span>
+                        {item?.configured
+                          ? `${item.username || 'Sin usuario'} · ${item.has_password ? 'contraseña guardada' : 'sin contraseña'} · puerto ${item.port || '—'}`
+                          : 'No configurada'}
+                      </span>
+                    </div>
+                    <Button variant="secondary" size="sm" disabled={typeCredSaving} onClick={() => open ? setTypeCredKind('') : openTypeCredEditor(kind)}>
+                      <Pencil size={12} /> {open ? 'Cerrar' : item?.configured ? 'Editar' : 'Configurar'}
+                    </Button>
+                    {item?.configured && <Button variant="danger" size="sm" disabled={typeCredSaving} onClick={() => void deleteTypeCredential(kind)} aria-label={`Quitar credencial genérica ${TYPE_CRED_LABEL[kind]}`}><Trash2 size={12} /></Button>}
+                  </div>
+                  {open && (
+                    <div className="type-cred-form">
+                      <div className="form-grid two">
+                        <Field label="Usuario"><input className="input" value={typeCredForm.username} onChange={e => setTypeCredForm({ ...typeCredForm, username: e.target.value })} placeholder="admin" autoComplete="off" /></Field>
+                        <Field label="Contraseña" hint="Déjala vacía para mantener la actual."><input className="input" type="password" value={typeCredForm.password} onChange={e => setTypeCredForm({ ...typeCredForm, password: e.target.value })} placeholder="••••••••" autoComplete="new-password" /></Field>
+                        <Field label="Puerto"><input className="input" type="number" min={0} max={65535} value={typeCredForm.port} onChange={e => setTypeCredForm({ ...typeCredForm, port: Number(e.target.value) })} /></Field>
+                        {kind === 'web' && <Field label="Ruta"><input className="input mono" value={typeCredForm.path} onChange={e => setTypeCredForm({ ...typeCredForm, path: e.target.value })} placeholder="/" /></Field>}
+                        {kind === 'web' && <label className="check-label"><input type="checkbox" checked={typeCredForm.use_tls} onChange={e => setTypeCredForm({ ...typeCredForm, use_tls: e.target.checked, port: e.target.checked ? 443 : 80 })} /> Usar HTTPS</label>}
+                      </div>
+                      <Field label="Notas"><input className="input" value={typeCredForm.notes} onChange={e => setTypeCredForm({ ...typeCredForm, notes: e.target.value })} placeholder="Usuario de solo lectura, VLAN de gestión…" /></Field>
+                      <div className="type-cred-actions">
+                        <Button variant="primary" size="sm" onClick={() => void saveTypeCredential()} disabled={typeCredSaving}>{typeCredSaving ? 'Guardando…' : 'Guardar credencial'}</Button>
+                        <Button variant="ghost" size="sm" onClick={() => setTypeCredKind('')}>Cancelar</Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
         {error && <div className="form-error">{error}</div>}
       </Modal>
 

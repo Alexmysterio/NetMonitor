@@ -282,7 +282,7 @@ function ElementInspector({
   const [allDevices, setAllDevices] = useState<Device[]>([])
   const [impact, setImpact] = useState<any>(null)
   const [deviceForm, setDeviceForm] = useState({
-    name: '', primary_ip: '', secondary_ips: '', dns_name: '', device_type: 'router', snmp_profile_id: '', agent_id: '',
+    name: '', primary_ip: '', secondary_ips: '', dns_name: '', device_type: 'router', snmp_profile_id: '', snmp_profile_mode: 'inherit' as 'inherit' | 'custom' | 'none', agent_id: '',
     tags: '', notes: '', parent_ids: [] as string[], monitoring: true,
     poll_interval_sec: 0, poll_down_retries: 0, poll_agent_id: '', poll_notifications: -1,
   })
@@ -382,6 +382,7 @@ function ElementInspector({
       dns_name: device.dns_name || '',
       device_type: device.device_type,
       snmp_profile_id: device.snmp_profile_id || '',
+      snmp_profile_mode: device.snmp_profile_mode || (device.snmp_profile_id ? 'custom' : 'inherit'),
       agent_id: device.agent_id || '',
       tags: (device.tags || []).join(', '),
       notes: device.notes || '',
@@ -410,7 +411,8 @@ function ElementInspector({
       await apiSend(`/devices/${element.device_id}`, 'PUT', {
         ...deviceForm,
         secondary_ips: deviceForm.secondary_ips.split(',').map(v => v.trim()).filter(Boolean),
-        snmp_profile_id: deviceForm.snmp_profile_id || '',
+        snmp_profile_mode: deviceForm.snmp_profile_mode,
+        snmp_profile_id: deviceForm.snmp_profile_mode === 'custom' ? deviceForm.snmp_profile_id : '',
         agent_id: deviceForm.agent_id || '',
         tags: deviceForm.tags.split(',').map(t => t.trim()).filter(Boolean),
         parent_ids: deviceForm.parent_ids,
@@ -542,7 +544,7 @@ function ElementInspector({
             <button className={tab === 'general' ? 'active' : ''} onClick={() => setTab('general')}>General</button>
             <button className={tab === 'services' ? 'active' : ''} onClick={() => setTab('services')}>Sondas {device?.services.length ? <span>{device.services.length}</span> : null}</button>
             {!readOnly && <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>Accesos</button>}
-            {device?.snmp_profile_id && <button className={tab === 'snmp' ? 'active' : ''} onClick={() => setTab('snmp')}>SNMP</button>}
+            {device?.effective_snmp_profile_id && <button className={tab === 'snmp' ? 'active' : ''} onClick={() => setTab('snmp')}>SNMP</button>}
             <button className={tab === 'label' ? 'active' : ''} onClick={() => setTab('label')}>Apariencia</button>
           </div>
 
@@ -578,8 +580,8 @@ function ElementInspector({
                 <button onClick={() => apiSend(`/devices/${element.device_id}/poll-now`, 'POST').then(onRefresh)}><RefreshCcw size={14} /> Sondear</button>
                 <button onClick={async () => { const r = await apiSend<any>('/tools/ping', 'POST', { host: element.device?.primary_ip, count: 4 }); alert(`${r.host}\n${r.received}/${r.sent} respuestas · ${r.avg_ms?.toFixed?.(1) ?? r.avg_ms} ms`) }}><Activity size={14} /> Ping</button>
                 <button onClick={() => setToolsOpen(true)}><Wrench size={14} /> Diagnóstico</button>
-                <button onClick={() => setSnmpOpen(true)} disabled={!device?.snmp_profile_id} title={device?.snmp_profile_id ? 'Inventario SNMP en vivo' : 'Sin perfil SNMP'}><Database size={14} /> Analizar SNMP</button>
-                <button onClick={() => setWalkOpen(true)} disabled={!device?.snmp_profile_id} title={device?.snmp_profile_id ? 'Explorar OIDs' : 'Sin perfil SNMP'}><Radar size={14} /> SNMP Walk</button>
+                <button onClick={() => setSnmpOpen(true)} disabled={!device?.effective_snmp_profile_id} title={device?.effective_snmp_profile_id ? 'Inventario SNMP en vivo' : 'Sin perfil SNMP'}><Database size={14} /> Analizar SNMP</button>
+                <button onClick={() => setWalkOpen(true)} disabled={!device?.effective_snmp_profile_id} title={device?.effective_snmp_profile_id ? 'Explorar OIDs' : 'Sin perfil SNMP'}><Radar size={14} /> SNMP Walk</button>
                 <button onClick={setMaintenance}><Clock3 size={14} /> Mantenimiento</button>
               </div>}
 
@@ -702,7 +704,17 @@ function ElementInspector({
           <Field label="IPs secundarias" hint="Separadas por comas. Se usan en búsqueda y fichas."><input className="input mono" value={deviceForm.secondary_ips} onChange={e => setDeviceForm({ ...deviceForm, secondary_ips: e.target.value })} placeholder="192.0.2.2, 192.0.2.3" /></Field>
           <Field label="DNS"><input className="input" value={deviceForm.dns_name} onChange={e => setDeviceForm({ ...deviceForm, dns_name: e.target.value })} /></Field>
           <Field label="Tipo"><select className="input" value={deviceForm.device_type} onChange={e => setDeviceForm({ ...deviceForm, device_type: e.target.value })}>{deviceTypes.map((t: any) => <option key={t.name} value={t.name}>{t.label}</option>)}</select></Field>
-          <Field label="Perfil SNMP"><select className="input" value={deviceForm.snmp_profile_id} onChange={e => setDeviceForm({ ...deviceForm, snmp_profile_id: e.target.value })}><option value="">— Sin SNMP</option>{snmpProfiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}</select></Field>
+          <Field label="Perfil SNMP" hint="Hereda el perfil genérico del tipo si no eliges uno propio.">
+            <select className="input" value={deviceForm.snmp_profile_mode === 'custom' ? deviceForm.snmp_profile_id : deviceForm.snmp_profile_mode} onChange={e => {
+              const value = e.target.value
+              if (value === 'inherit' || value === 'none') setDeviceForm({ ...deviceForm, snmp_profile_mode: value, snmp_profile_id: '' })
+              else setDeviceForm({ ...deviceForm, snmp_profile_mode: 'custom', snmp_profile_id: value })
+            }}>
+              <option value="inherit">{deviceTypes.find((t: any) => t.name === deviceForm.device_type)?.snmp_profile_name ? `Heredar del tipo (${deviceTypes.find((t: any) => t.name === deviceForm.device_type).snmp_profile_name})` : 'Heredar del tipo (sin perfil)'}</option>
+              <option value="none">— Ninguno (sin SNMP)</option>
+              {snmpProfiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.version}</option>)}
+            </select>
+          </Field>
           <Field label="Agente de sondeo"><select className="input" value={deviceForm.agent_id} onChange={e => setDeviceForm({ ...deviceForm, agent_id: e.target.value })}><option value="">— Servidor central</option>{agents.map((a: any) => <option key={a.id} value={a.id}>{a.name}{a.online ? ' · online' : ' · offline'}</option>)}</select></Field>
           <Field label="Override polling (s)"><input className="input" type="number" min={0} value={deviceForm.poll_interval_sec} onChange={e => setDeviceForm({ ...deviceForm, poll_interval_sec: Number(e.target.value) })} /></Field>
           <Field label="Override reintentos"><input className="input" type="number" min={0} value={deviceForm.poll_down_retries} onChange={e => setDeviceForm({ ...deviceForm, poll_down_retries: Number(e.target.value) })} /></Field>

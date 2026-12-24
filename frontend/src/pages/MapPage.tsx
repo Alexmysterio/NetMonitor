@@ -102,7 +102,11 @@ function MapView() {
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null)
   const [design, setDesign] = useState(false)
   const canEdit = getUser()?.role !== 'viewer'
-  const [showSnmpTraffic, setShowSnmpTraffic] = useState(false)
+  const [showSnmpTraffic, setShowSnmpTrafficState] = useState(() => localStorage.getItem('netmonitor.showSnmpTraffic') === 'on')
+  const setShowSnmpTraffic = useCallback((value: boolean) => {
+    setShowSnmpTrafficState(value)
+    localStorage.setItem('netmonitor.showSnmpTraffic', value ? 'on' : 'off')
+  }, [])
   const [mapSettingsOpen, setMapSettingsOpen] = useState(false)
   const [mapForm, setMapForm] = useState({
     name: '', description: '', grid_enabled: true, grid_size: 16, snap_to_grid: true,

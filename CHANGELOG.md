@@ -30,6 +30,11 @@
 - Web móvil: navegación deslizante, topbar compacta, controles táctiles y paneles adaptados.
 - Textos libres del mapa con color de fondo, formato de texto y alineación.
 - Gestión completa de sondas por dispositivo (añadir, editar y quitar) y eliminación de tipos de dispositivo built-in no usados.
+- Iconos de dispositivo 3D con selector y vista previa en tiempo real en el editor de tipos.
+- Historial de avisos con paginación, tamaño de página configurable y filtros por canal, estado, evento, texto y fechas.
+- Filtros de tabla en Dispositivos por tipo, etiqueta, monitorización y perfil SNMP.
+- Perfil SNMP y credenciales genéricas (Winbox/Web/SSH) por tipo de dispositivo, con herencia automática y opción explícita de `Ninguno`.
+- Popups NOC verdes para recuperaciones, tráfico de enlaces persistente y textos de sonda simplificados.
 
 ### Limitaciones conocidas
 

@@ -15,6 +15,10 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	status := r.URL.Query().Get("status")
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
+	deviceType := strings.TrimSpace(r.URL.Query().Get("device_type"))
+	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
+	monitoring := strings.TrimSpace(r.URL.Query().Get("monitoring"))
+	snmp := strings.TrimSpace(r.URL.Query().Get("snmp"))
 	user, _ := auth.UserFrom(ctx)
 	allowedMapIDs, restricted := s.allowedMapIDs(ctx, user)
 	var allowedList []string
@@ -44,8 +48,16 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 		       COALESCE(d.snmp_profile_id::text,''), COALESCE(d.notes,''),
 		       COALESCE(d.last_seen_up_at, d.created_at), d.is_monitoring_enabled,
 		       COALESCE(c.up,0), COALESCE(c.warning,0), COALESCE(c.down,0),
-		       COALESCE(ARRAY(SELECT parent_device_id::text FROM device_parents WHERE device_id=d.id),'{}')
+		       COALESCE(ARRAY(SELECT parent_device_id::text FROM device_parents WHERE device_id=d.id),'{}'),
+		       d.snmp_profile_mode,
+		       COALESCE(effective_profile.id::text,''), COALESCE(effective_profile.name,'')
 		FROM devices d
+		LEFT JOIN device_types dt ON dt.name = d.device_type
+		LEFT JOIN snmp_profiles effective_profile ON effective_profile.id = CASE
+			WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+			WHEN d.snmp_profile_mode = 'none' THEN NULL
+			ELSE dt.snmp_profile_id
+		END
 		LEFT JOIN LATERAL (
 			SELECT count(*) FILTER (WHERE status='up') AS up,
 			       count(*) FILTER (WHERE status='warning') AS warning,
@@ -59,9 +71,13 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 		      SELECT 1 FROM map_elements me WHERE me.device_id=d.id AND me.map_id = ANY($3::uuid[])
 		  ))
 		  AND ($4::uuid[] IS NULL OR d.id = ANY($4::uuid[]))
+		  AND ($5='' OR d.device_type=$5)
+		  AND ($6='' OR $6 = ANY(d.tags))
+		  AND ($7='' OR ($7='active' AND d.is_monitoring_enabled) OR ($7='paused' AND NOT d.is_monitoring_enabled))
+		  AND ($8='' OR ($8='with' AND effective_profile.id IS NOT NULL) OR ($8='without' AND effective_profile.id IS NULL))
 		ORDER BY d.name
 		LIMIT 1000
-	`, status, search, mapFilter, deviceFilter)
+	`, status, search, mapFilter, deviceFilter, deviceType, tag, monitoring, snmp)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -69,13 +85,14 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, name, ip, dns, typ, st, reason, customJSON, profileID, notes string
-		var ack, monitoring bool
+		var id, name, ip, dns, typ, st, reason, customJSON, profileID, notes, profileMode, effectiveProfileID, effectiveProfileName string
+		var ack, monitoringEnabled bool
 		var tags, parents, secondary []string
 		var up, warning, down int
 		var lastSeen time.Time
 		if err := rows.Scan(&id, &name, &ip, &secondary, &dns, &typ, &st, &reason, &ack, &tags, &customJSON,
-			&profileID, &notes, &lastSeen, &monitoring, &up, &warning, &down, &parents); err != nil {
+			&profileID, &notes, &lastSeen, &monitoringEnabled, &up, &warning, &down, &parents,
+			&profileMode, &effectiveProfileID, &effectiveProfileName); err != nil {
 			continue
 		}
 		var custom map[string]any
@@ -84,8 +101,10 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 			"id": id, "name": name, "primary_ip": ip, "secondary_ips": secondary, "dns_name": dns, "device_type": typ,
 			"status": st, "status_text": statusText(st), "status_reason": reason,
 			"is_acknowledged": ack, "tags": tags, "custom_fields": custom,
-			"snmp_profile_id": profileID, "notes": notes, "last_seen_up_at": lastSeen,
-			"is_monitoring_enabled": monitoring,
+			"snmp_profile_id": profileID, "snmp_profile_mode": profileMode,
+			"effective_snmp_profile_id": effectiveProfileID, "snmp_profile_name": effectiveProfileName,
+			"notes": notes, "last_seen_up_at": lastSeen,
+			"is_monitoring_enabled": monitoringEnabled,
 			"services_summary":      map[string]int{"up": up, "warning": warning, "down": down},
 			"parent_ids":            parents,
 		})
@@ -94,25 +113,26 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 }
 
 type deviceRequest struct {
-	Name          string         `json:"name"`
-	PrimaryIP     string         `json:"primary_ip"`
-	SecondaryIPs  []string       `json:"secondary_ips"`
-	DNSName       string         `json:"dns_name"`
-	MACAddress    string         `json:"mac_address"`
-	DeviceType    string         `json:"device_type"`
-	SNMPProfileID string         `json:"snmp_profile_id"`
-	AgentID       string         `json:"agent_id"`
-	Tags          []string       `json:"tags"`
-	CustomFields  map[string]any `json:"custom_fields"`
-	Notes         string         `json:"notes"`
-	ParentIDs     []string       `json:"parent_ids"`
-	Monitoring    *bool          `json:"is_monitoring_enabled"`
-	CreatePing    *bool          `json:"create_default_ping"`
-	SysRefresh    *int           `json:"snmp_system_refresh_sec"`
-	IfRefresh     *int           `json:"snmp_interfaces_refresh_sec"`
-	IPRefresh     *int           `json:"snmp_ips_refresh_sec"`
-	ARPRefresh    *int           `json:"snmp_arp_refresh_sec"`
-	RouteRefresh  *int           `json:"snmp_routes_refresh_sec"`
+	Name            string         `json:"name"`
+	PrimaryIP       string         `json:"primary_ip"`
+	SecondaryIPs    []string       `json:"secondary_ips"`
+	DNSName         string         `json:"dns_name"`
+	MACAddress      string         `json:"mac_address"`
+	DeviceType      string         `json:"device_type"`
+	SNMPProfileID   string         `json:"snmp_profile_id"`
+	SNMPProfileMode string         `json:"snmp_profile_mode"`
+	AgentID         string         `json:"agent_id"`
+	Tags            []string       `json:"tags"`
+	CustomFields    map[string]any `json:"custom_fields"`
+	Notes           string         `json:"notes"`
+	ParentIDs       []string       `json:"parent_ids"`
+	Monitoring      *bool          `json:"is_monitoring_enabled"`
+	CreatePing      *bool          `json:"create_default_ping"`
+	SysRefresh      *int           `json:"snmp_system_refresh_sec"`
+	IfRefresh       *int           `json:"snmp_interfaces_refresh_sec"`
+	IPRefresh       *int           `json:"snmp_ips_refresh_sec"`
+	ARPRefresh      *int           `json:"snmp_arp_refresh_sec"`
+	RouteRefresh    *int           `json:"snmp_routes_refresh_sec"`
 }
 
 func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
@@ -136,9 +156,34 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 	if req.CustomFields == nil {
 		custom = []byte("{}")
 	}
+	mode := strings.ToLower(strings.TrimSpace(req.SNMPProfileMode))
+	profileID := strings.TrimSpace(req.SNMPProfileID)
+	switch mode {
+	case "":
+		if profileID != "" {
+			mode = "custom"
+		} else {
+			mode = "inherit"
+		}
+	case "inherit", "none":
+		profileID = ""
+	case "custom":
+		if profileID == "" {
+			writeError(w, http.StatusBadRequest, "snmp_profile_id es obligatorio en modo personalizado")
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "snmp_profile_mode no válido")
+		return
+	}
 	var profile any
-	if req.SNMPProfileID != "" {
-		profile = req.SNMPProfileID
+	if mode == "custom" {
+		var exists bool
+		if err := s.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM snmp_profiles WHERE id=$1)`, profileID).Scan(&exists); err != nil || !exists {
+			writeError(w, http.StatusBadRequest, "perfil SNMP no encontrado")
+			return
+		}
+		profile = profileID
 	}
 	var agent any
 	if req.AgentID != "" {
@@ -154,9 +199,9 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	var id string
 	err := s.pool.QueryRow(r.Context(), `
-		INSERT INTO devices (name, primary_ip, dns_name, device_type, snmp_profile_id, agent_id, tags, custom_fields, notes, is_monitoring_enabled, snmp_system_refresh_sec, snmp_interfaces_refresh_sec, snmp_ips_refresh_sec, snmp_arp_refresh_sec, snmp_routes_refresh_sec, status)
-		VALUES ($1,$2::inet,NULLIF($3,''),$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,'unknown') RETURNING id
-	`, req.Name, req.PrimaryIP, req.DNSName, req.DeviceType, profile, agent, req.Tags, string(custom), req.Notes, monitoring,
+		INSERT INTO devices (name, primary_ip, dns_name, device_type, snmp_profile_id, snmp_profile_mode, agent_id, tags, custom_fields, notes, is_monitoring_enabled, snmp_system_refresh_sec, snmp_interfaces_refresh_sec, snmp_ips_refresh_sec, snmp_arp_refresh_sec, snmp_routes_refresh_sec, status)
+		VALUES ($1,$2::inet,NULLIF($3,''),$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,$16,'unknown') RETURNING id
+	`, req.Name, req.PrimaryIP, req.DNSName, req.DeviceType, profile, mode, agent, req.Tags, string(custom), req.Notes, monitoring,
 		refreshArg(req.SysRefresh), refreshArg(req.IfRefresh), refreshArg(req.IPRefresh), refreshArg(req.ARPRefresh), refreshArg(req.RouteRefresh)).Scan(&id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -197,7 +242,7 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	deviceID := chi.URLParam(r, "id")
-	var id, name, ip, dns, mac, vendor, typ, status, reason, profileID, agentID, notes, customJSON, maintenanceUntil, maintenanceNote string
+	var id, name, ip, dns, mac, vendor, typ, status, reason, profileID, profileMode, effectiveProfileID, effectiveProfileName, agentID, notes, customJSON, maintenanceUntil, maintenanceNote string
 	var ack, monitoring bool
 	var sysRefresh, ifRefresh, ipRefresh, arpRefresh, routeRefresh int
 	var pollInterval, pollRetries, pollNotify int
@@ -205,18 +250,27 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 	var tags, secondary []string
 	var lastChange, lastSeen time.Time
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, host(primary_ip), COALESCE(ARRAY(SELECT host(x) FROM unnest(secondary_ips) x),'{}'), COALESCE(dns_name,''), COALESCE(mac_address,''), COALESCE(vendor,''),
-		       device_type, status, status_reason, COALESCE(is_acknowledged,false),
-		       COALESCE(tags,'{}'), COALESCE(custom_fields::text,'{}'), COALESCE(snmp_profile_id::text,''),
-		       COALESCE(agent_id::text,''), COALESCE(notes,''), is_monitoring_enabled,
-		       COALESCE(last_status_change_at, created_at), COALESCE(last_seen_up_at, created_at),
-		       COALESCE(maintenance_until::text,''), COALESCE(maintenance_note,''),
-		       COALESCE(snmp_system_refresh_sec,-1), COALESCE(snmp_interfaces_refresh_sec,-1), COALESCE(snmp_ips_refresh_sec,-1), COALESCE(snmp_arp_refresh_sec,-1), COALESCE(snmp_routes_refresh_sec,-1),
-		       COALESCE(poll_interval_sec,0), COALESCE(poll_down_retries,0), COALESCE(poll_agent_id::text,''),
-		       COALESCE(poll_notifications_enabled::int,-1)
-		FROM devices WHERE id=$1
+		SELECT d.id, d.name, host(d.primary_ip), COALESCE(ARRAY(SELECT host(x) FROM unnest(d.secondary_ips) x),'{}'), COALESCE(d.dns_name,''), COALESCE(d.mac_address,''), COALESCE(d.vendor,''),
+		       d.device_type, d.status, d.status_reason, COALESCE(d.is_acknowledged,false),
+		       COALESCE(d.tags,'{}'), COALESCE(d.custom_fields::text,'{}'), COALESCE(d.snmp_profile_id::text,''),
+		       d.snmp_profile_mode,
+		       COALESCE(effective_profile.id::text,''), COALESCE(effective_profile.name,''),
+		       COALESCE(d.agent_id::text,''), COALESCE(d.notes,''), d.is_monitoring_enabled,
+		       COALESCE(d.last_status_change_at, d.created_at), COALESCE(d.last_seen_up_at, d.created_at),
+		       COALESCE(d.maintenance_until::text,''), COALESCE(d.maintenance_note,''),
+		       COALESCE(d.snmp_system_refresh_sec,-1), COALESCE(d.snmp_interfaces_refresh_sec,-1), COALESCE(d.snmp_ips_refresh_sec,-1), COALESCE(d.snmp_arp_refresh_sec,-1), COALESCE(d.snmp_routes_refresh_sec,-1),
+		       COALESCE(d.poll_interval_sec,0), COALESCE(d.poll_down_retries,0), COALESCE(d.poll_agent_id::text,''),
+		       COALESCE(d.poll_notifications_enabled::int,-1)
+		FROM devices d
+		LEFT JOIN device_types dt ON dt.name = d.device_type
+		LEFT JOIN snmp_profiles effective_profile ON effective_profile.id = CASE
+			WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+			WHEN d.snmp_profile_mode = 'none' THEN NULL
+			ELSE dt.snmp_profile_id
+		END
+		WHERE d.id=$1
 	`, deviceID).Scan(&id, &name, &ip, &secondary, &dns, &mac, &vendor, &typ, &status, &reason, &ack, &tags,
-		&customJSON, &profileID, &agentID, &notes, &monitoring, &lastChange, &lastSeen, &maintenanceUntil, &maintenanceNote,
+		&customJSON, &profileID, &profileMode, &effectiveProfileID, &effectiveProfileName, &agentID, &notes, &monitoring, &lastChange, &lastSeen, &maintenanceUntil, &maintenanceNote,
 		&sysRefresh, &ifRefresh, &ipRefresh, &arpRefresh, &routeRefresh, &pollInterval, &pollRetries, &pollAgent, &pollNotify)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "device not found")
@@ -295,7 +349,9 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 		"id": id, "name": name, "primary_ip": ip, "secondary_ips": secondary, "dns_name": dns, "mac_address": mac, "vendor": vendor,
 		"device_type": typ, "status": status, "status_text": statusText(status), "status_reason": reason,
 		"is_acknowledged": ack, "tags": tags, "custom_fields": custom, "snmp_profile_id": profileID,
-		"agent_id": agentID, "notes": notes, "is_monitoring_enabled": monitoring, "last_status_change_at": lastChange,
+		"snmp_profile_mode": profileMode, "effective_snmp_profile_id": effectiveProfileID,
+		"snmp_profile_name": effectiveProfileName,
+		"agent_id":          agentID, "notes": notes, "is_monitoring_enabled": monitoring, "last_status_change_at": lastChange,
 		"last_seen_up_at": lastSeen, "parent_ids": parents, "services": services,
 		"maintenance_until": maintenanceUntil, "maintenance_note": maintenanceNote,
 		"poll_interval_sec": pollInterval, "poll_down_retries": pollRetries,
@@ -309,28 +365,29 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateDeviceRequest struct {
-	Name          *string        `json:"name"`
-	PrimaryIP     *string        `json:"primary_ip"`
-	SecondaryIPs  []string       `json:"secondary_ips"`
-	DNSName       *string        `json:"dns_name"`
-	MACAddress    *string        `json:"mac_address"`
-	DeviceType    *string        `json:"device_type"`
-	SNMPProfileID *string        `json:"snmp_profile_id"`
-	AgentID       *string        `json:"agent_id"`
-	Tags          []string       `json:"tags"`
-	CustomFields  map[string]any `json:"custom_fields"`
-	Notes         *string        `json:"notes"`
-	ParentIDs     []string       `json:"parent_ids"`
-	Monitoring    *bool          `json:"is_monitoring_enabled"`
-	SysRefresh    *int           `json:"snmp_system_refresh_sec"`
-	IfRefresh     *int           `json:"snmp_interfaces_refresh_sec"`
-	IPRefresh     *int           `json:"snmp_ips_refresh_sec"`
-	ARPRefresh    *int           `json:"snmp_arp_refresh_sec"`
-	RouteRefresh  *int           `json:"snmp_routes_refresh_sec"`
-	PollInterval  *int           `json:"poll_interval_sec"`
-	PollRetries   *int           `json:"poll_down_retries"`
-	PollAgentID   *string        `json:"poll_agent_id"`
-	PollNotify    *int           `json:"poll_notifications"`
+	Name            *string        `json:"name"`
+	PrimaryIP       *string        `json:"primary_ip"`
+	SecondaryIPs    []string       `json:"secondary_ips"`
+	DNSName         *string        `json:"dns_name"`
+	MACAddress      *string        `json:"mac_address"`
+	DeviceType      *string        `json:"device_type"`
+	SNMPProfileID   *string        `json:"snmp_profile_id"`
+	SNMPProfileMode *string        `json:"snmp_profile_mode"`
+	AgentID         *string        `json:"agent_id"`
+	Tags            []string       `json:"tags"`
+	CustomFields    map[string]any `json:"custom_fields"`
+	Notes           *string        `json:"notes"`
+	ParentIDs       []string       `json:"parent_ids"`
+	Monitoring      *bool          `json:"is_monitoring_enabled"`
+	SysRefresh      *int           `json:"snmp_system_refresh_sec"`
+	IfRefresh       *int           `json:"snmp_interfaces_refresh_sec"`
+	IPRefresh       *int           `json:"snmp_ips_refresh_sec"`
+	ARPRefresh      *int           `json:"snmp_arp_refresh_sec"`
+	RouteRefresh    *int           `json:"snmp_routes_refresh_sec"`
+	PollInterval    *int           `json:"poll_interval_sec"`
+	PollRetries     *int           `json:"poll_down_retries"`
+	PollAgentID     *string        `json:"poll_agent_id"`
+	PollNotify      *int           `json:"poll_notifications"`
 }
 
 func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
@@ -342,8 +399,38 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	deviceID := chi.URLParam(r, "id")
 	profileArg := "__KEEP__"
-	if req.SNMPProfileID != nil {
-		profileArg = *req.SNMPProfileID
+	modeArg := "__KEEP__"
+	if req.SNMPProfileMode != nil {
+		mode := strings.ToLower(strings.TrimSpace(*req.SNMPProfileMode))
+		switch mode {
+		case "inherit", "none":
+			modeArg = mode
+			profileArg = ""
+		case "custom":
+			modeArg = "custom"
+			if req.SNMPProfileID == nil || strings.TrimSpace(*req.SNMPProfileID) == "" {
+				writeError(w, http.StatusBadRequest, "snmp_profile_id es obligatorio en modo personalizado")
+				return
+			}
+			profileArg = strings.TrimSpace(*req.SNMPProfileID)
+		default:
+			writeError(w, http.StatusBadRequest, "snmp_profile_mode no válido")
+			return
+		}
+	} else if req.SNMPProfileID != nil {
+		profileArg = strings.TrimSpace(*req.SNMPProfileID)
+		if profileArg == "" {
+			modeArg = "none"
+		} else {
+			modeArg = "custom"
+		}
+	}
+	if modeArg == "custom" {
+		var exists bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM snmp_profiles WHERE id=$1)`, profileArg).Scan(&exists); err != nil || !exists {
+			writeError(w, http.StatusBadRequest, "perfil SNMP no encontrado")
+			return
+		}
 	}
 	agentArg := "__KEEP__"
 	if req.AgentID != nil {
@@ -370,6 +457,7 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 		 name=COALESCE($2,name), primary_ip=COALESCE(NULLIF($3,''),host(primary_ip))::inet,
 		 dns_name=COALESCE($4,dns_name), device_type=COALESCE($5,device_type),
 		 snmp_profile_id=CASE WHEN $6::text='__KEEP__' THEN snmp_profile_id WHEN $6::text='' THEN NULL ELSE $6::uuid END,
+		 snmp_profile_mode=CASE WHEN $23::text='__KEEP__' THEN snmp_profile_mode ELSE $23::text END,
 		 agent_id=CASE WHEN $11::text='__KEEP__' THEN agent_id WHEN $11::text='' THEN NULL ELSE $11::uuid END,
 		 tags=COALESCE($7,tags),
 		 custom_fields=CASE WHEN $8::text IS NULL THEN custom_fields ELSE $8::jsonb END,
@@ -389,7 +477,7 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 		WHERE id=$1
 	`, deviceID, req.Name, req.PrimaryIP, req.DNSName, req.DeviceType, profileArg, req.Tags, customJSON, req.Notes, req.Monitoring, agentArg, req.MACAddress,
 		req.SysRefresh, req.IfRefresh, req.IPRefresh, req.ARPRefresh, req.RouteRefresh, req.SecondaryIPs,
-		req.PollInterval, req.PollRetries, req.PollAgentID, req.PollNotify)
+		req.PollInterval, req.PollRetries, req.PollAgentID, req.PollNotify, modeArg)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -725,7 +813,16 @@ func (s *Server) ensureDeviceProbe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var currentProfile string
-	if err := s.pool.QueryRow(r.Context(), `SELECT COALESCE(snmp_profile_id::text,'') FROM devices WHERE id=$1`, deviceID).Scan(&currentProfile); err != nil {
+	if err := s.pool.QueryRow(r.Context(), `
+		SELECT COALESCE(CASE
+			WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+			WHEN d.snmp_profile_mode = 'none' THEN NULL
+			ELSE dt.snmp_profile_id
+		END::text,'')
+		FROM devices d
+		LEFT JOIN device_types dt ON dt.name=d.device_type
+		WHERE d.id=$1
+	`, deviceID).Scan(&currentProfile); err != nil {
 		writeError(w, http.StatusNotFound, "device not found")
 		return
 	}
@@ -758,15 +855,18 @@ func (s *Server) ensureDeviceProbe(w http.ResponseWriter, r *http.Request) {
 
 	if method == "snmp" {
 		profile := strings.TrimSpace(req.SNMPProfileID)
-		if profile == "" {
-			profile = currentProfile
-		}
-		if profile == "" {
+		if profile != "" {
+			var exists bool
+			if err := s.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM snmp_profiles WHERE id=$1)`, profile).Scan(&exists); err != nil || !exists {
+				writeError(w, http.StatusBadRequest, "perfil SNMP no encontrado")
+				return
+			}
+			if _, err := s.pool.Exec(r.Context(), `UPDATE devices SET snmp_profile_id=$2, snmp_profile_mode='custom' WHERE id=$1`, deviceID, profile); err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		} else if currentProfile == "" {
 			writeError(w, http.StatusBadRequest, "snmp_profile_id is required for an SNMP probe")
-			return
-		}
-		if _, err := s.pool.Exec(r.Context(), `UPDATE devices SET snmp_profile_id=$2 WHERE id=$1`, deviceID, profile); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 	}

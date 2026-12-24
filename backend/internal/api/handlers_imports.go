@@ -535,9 +535,9 @@ func (s *Server) applyDudeImport(w http.ResponseWriter, r *http.Request) {
 			var ct pgconn.CommandTag
 			var err error
 			if manual {
-				ct, err = tx.Exec(ctx, `UPDATE devices SET snmp_profile_id=$2 WHERE id=$1`, deviceID, profileID)
+				ct, err = tx.Exec(ctx, `UPDATE devices SET snmp_profile_id=$2, snmp_profile_mode='custom' WHERE id=$1`, deviceID, profileID)
 			} else {
-				ct, err = tx.Exec(ctx, `UPDATE devices SET snmp_profile_id=$2 WHERE id=$1 AND snmp_profile_id IS NULL`, deviceID, profileID)
+				ct, err = tx.Exec(ctx, `UPDATE devices SET snmp_profile_id=$2, snmp_profile_mode='custom' WHERE id=$1 AND snmp_profile_mode='inherit' AND snmp_profile_id IS NULL`, deviceID, profileID)
 			}
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
@@ -614,8 +614,15 @@ func (s *Server) applyDudeImport(w http.ResponseWriter, r *http.Request) {
 		}
 		ids = uniqueStrings(ids)
 		rows, err := tx.Query(ctx, `
-			SELECT id::text FROM devices
-			WHERE id = ANY($1::uuid[]) AND snmp_profile_id IS NOT NULL
+			SELECT d.id::text
+			FROM devices d
+			LEFT JOIN device_types dt ON dt.name=d.device_type
+			WHERE d.id = ANY($1::uuid[])
+			  AND (CASE
+			      WHEN d.snmp_profile_mode = 'custom' THEN d.snmp_profile_id
+			      WHEN d.snmp_profile_mode = 'none' THEN NULL
+			      ELSE dt.snmp_profile_id
+			  END) IS NOT NULL
 		`, ids)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
