@@ -169,6 +169,7 @@ func (s *Server) Router() http.Handler {
 		r.With(s.adminOnly).Get("/device-types/{id}/credentials", s.listDeviceTypeCredentials)
 		r.With(s.adminOnly).Put("/device-types/{id}/credentials/{kind}", s.upsertDeviceTypeCredential)
 		r.With(s.adminOnly).Delete("/device-types/{id}/credentials/{kind}", s.deleteDeviceTypeCredential)
+		r.With(s.adminOnly).Post("/custom-icons", s.uploadCustomIcon)
 		r.Get("/probes", s.listProbes)
 		r.Post("/probes", s.createProbe)
 		r.Put("/probes/{id}", s.updateProbe)

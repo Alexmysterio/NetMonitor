@@ -11,11 +11,14 @@ import routerIcon from '../assets/icons3d/router.svg'
 import switchIcon from '../assets/icons3d/switch.svg'
 import serverIcon from '../assets/icons3d/server.svg'
 import firewallIcon from '../assets/icons3d/firewall.svg'
-import accessPointIcon from '../assets/icons3d/access_point.svg'
+import apOutdoorIcon from '../assets/icons3d/ap_outdoor.svg'
+import apIndoorIcon from '../assets/icons3d/ap_indoor.svg'
+import ptpIcon from '../assets/icons3d/ptp.svg'
 import cpeIcon from '../assets/icons3d/cpe.svg'
 import printerIcon from '../assets/icons3d/printer.svg'
 import upsIcon from '../assets/icons3d/ups.svg'
 import cameraIcon from '../assets/icons3d/camera.svg'
+import vmIcon from '../assets/icons3d/vm.svg'
 import genericIcon from '../assets/icons3d/generic.svg'
 
 export const ICON_OPTIONS: { value: string; label: string }[] = [
@@ -23,11 +26,14 @@ export const ICON_OPTIONS: { value: string; label: string }[] = [
   { value: 'switch', label: 'Switch' },
   { value: 'server', label: 'Servidor' },
   { value: 'firewall', label: 'Firewall' },
-  { value: 'access_point', label: 'Punto de acceso' },
+  { value: 'ap_outdoor', label: 'AP Exterior' },
+  { value: 'ap_indoor', label: 'AP Interior' },
+  { value: 'ptp', label: 'PTP' },
   { value: 'cpe', label: 'CPE / Radio' },
   { value: 'printer', label: 'Impresora' },
   { value: 'ups', label: 'SAI / UPS' },
   { value: 'camera', label: 'Cámara IP' },
+  { value: 'vm', label: 'Máquina Virtual (VM)' },
   { value: 'generic', label: 'Genérico' },
 ]
 
@@ -48,8 +54,14 @@ const ICONS_3D: Record<string, string> = {
   storage: serverIcon,
   firewall: firewallIcon,
   shield: firewallIcon,
-  access_point: accessPointIcon,
-  wifi: accessPointIcon,
+  ap_outdoor: apOutdoorIcon,
+  access_point: apOutdoorIcon,
+  ap_exterior: apOutdoorIcon,
+  wifi: apOutdoorIcon,
+  ap_indoor: apIndoorIcon,
+  ap_interior: apIndoorIcon,
+  ptp: ptpIcon,
+  wimax: ptpIcon,
   cpe: cpeIcon,
   radio: cpeIcon,
   'radio-tower': cpeIcon,
@@ -58,6 +70,9 @@ const ICONS_3D: Record<string, string> = {
   battery: upsIcon,
   'battery-charging': upsIcon,
   camera: cameraIcon,
+  vm: vmIcon,
+  virtual_machine: vmIcon,
+  'virtual-machine': vmIcon,
   generic: genericIcon,
   box: genericIcon,
 }

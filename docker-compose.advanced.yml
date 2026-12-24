@@ -27,7 +27,6 @@ services:
       AGENT_TLS_CA: /app/certs/ca.crt
     volumes:
       - ./deploy/certs:/app/certs:ro
-      - ${CUSTOM_ICONS_PATH:-./custom-icons}:/usr/share/nginx/html/custom-icons:ro
     sysctls:
       - net.ipv4.ping_group_range=0 2147483647
     logging:

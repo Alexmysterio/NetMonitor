@@ -359,7 +359,7 @@ Toda la configuración se pasa por variables de entorno. Las principales:
 | `EVENT_RETENTION_DAYS` / `TRAP_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` | Retención de eventos/traps/auditoría en días (`0` desactiva) | `90` / `90` / `365` |
 | `SNMP_TRAP_PORT` | Puerto UDP de traps en el host | `162` |
 | `SYSLOG_PORT` | Puerto UDP de Syslog en el host | `514` |
-| `CUSTOM_ICONS_PATH` | Ruta local de iconos personalizados (overlay avanzado) | `./custom-icons` |
+| `CUSTOM_ICONS_PATH` | Ruta local de iconos SVG personalizados (volumen persistente) | `./custom-icons` |
 | `BACKUP_INTERVAL_HOURS` | Frecuencia de backup (avanzado) | `24` |
 | `BACKUP_RETENTION_DAYS` | Retención de backups (avanzado) | `14` |
 | `CORE_LEADER_ELECTION` | Activa elección de líder para HA (avanzado) | `false` |

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, AlertTriangle, Bell, BellRing, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Globe, KeyRound, Mail, MessageSquare, Monitor, Pause, Pencil, Play, Plus, Radio, RefreshCw, ScrollText, Search, Send, Server, Shield, SlidersHorizontal, Terminal, Trash2, UserRound, Webhook } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, BellRing, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Globe, KeyRound, Mail, MessageSquare, Monitor, Pause, Pencil, Play, Plus, Radio, RefreshCw, ScrollText, Search, Send, Server, Shield, SlidersHorizontal, Terminal, Trash2, Upload, UserRound, Webhook } from 'lucide-react'
 import { api, apiGet, apiSend, apiUpload, getUser } from '../api'
 import { confirmAction } from '../confirm'
 import type { Agent, DeviceCredentialKind, NotificationChannel, NotificationDelivery, SnmpProfile } from '../types'
@@ -143,6 +143,7 @@ export default function SettingsPage() {
   const [typeCredKind, setTypeCredKind] = useState<DeviceCredentialKind | ''>('')
   const [typeCredForm, setTypeCredForm] = useState({ username: '', password: '', port: 0, use_tls: false, path: '', notes: '' })
   const [typeCredSaving, setTypeCredSaving] = useState(false)
+  const [typeIconUploading, setTypeIconUploading] = useState(false)
   const [digestOpen, setDigestOpen] = useState(false)
   const [digestEditing, setDigestEditing] = useState<any | null>(null)
   const [digestForm, setDigestForm] = useState({ name: '', interval: 60, channels: [] as string[], enabled: true })
@@ -651,6 +652,26 @@ export default function SettingsPage() {
       setTypeCredentials(await apiGet<any[]>(`/device-types/${typeID}/credentials`))
     } catch {
       setTypeCredentials([])
+    }
+  }
+
+  const uploadTypeIcon = async (file: File | null) => {
+    if (!file) return
+    if (!file.name.toLowerCase().endsWith('.svg')) {
+      setError('El icono debe ser un archivo .svg')
+      return
+    }
+    setError('')
+    setTypeIconUploading(true)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const data = await apiUpload<{ icon: string }>('/custom-icons', form)
+      setTypeForm(prev => ({ ...prev, icon: data.icon }))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setTypeIconUploading(false)
     }
   }
 
@@ -1618,7 +1639,21 @@ export default function SettingsPage() {
           <Field label="Etiqueta"><input className="input" value={typeForm.label} onChange={e => setTypeForm({ ...typeForm, label: e.target.value })} placeholder="OLT" /></Field>
           <Field label="Forma"><select className="input" value={typeForm.shape} onChange={e => setTypeForm({ ...typeForm, shape: e.target.value })}><option value="rounded_rect">Rectángulo</option><option value="square">Cuadrado</option><option value="circle">Círculo</option><option value="pill">Cápsula</option><option value="diamond">Rombo</option><option value="hexagon">Hexágono</option></select></Field>
           <Field label="Color"><input className="input" type="color" value={typeForm.color} onChange={e => setTypeForm({ ...typeForm, color: e.target.value })} /></Field>
-          <Field label="Icono" hint="Elige uno del catálogo o escribe custom:mi-icono.svg"><input className="input" value={typeForm.icon} onChange={e => setTypeForm({ ...typeForm, icon: e.target.value })} placeholder="router, gateway, custom:mi-icono.svg" /></Field>
+          <Field label="Icono" hint="Elige uno del catálogo, sube un SVG o escribe custom:mi-icono.svg">
+            <div className="type-icon-input-row">
+              <input className="input" value={typeForm.icon} onChange={e => setTypeForm({ ...typeForm, icon: e.target.value })} placeholder="router, ap_outdoor, /custom-icons/mi-icono.svg" />
+              <label className={`btn btn-secondary btn-sm ${typeIconUploading ? 'disabled' : ''}`}>
+                <Upload size={13} /> {typeIconUploading ? 'Subiendo…' : 'Subir SVG'}
+                <input
+                  type="file"
+                  accept=".svg,image/svg+xml"
+                  hidden
+                  disabled={typeIconUploading}
+                  onChange={e => { void uploadTypeIcon(e.target.files?.[0] || null); e.target.value = '' }}
+                />
+              </label>
+            </div>
+          </Field>
           <Field label="Perfil SNMP genérico" hint="Los dispositivos de este tipo sin perfil propio lo heredan.">
             <select className="input" value={typeForm.snmp_profile_id} onChange={e => setTypeForm({ ...typeForm, snmp_profile_id: e.target.value })}>
               <option value="">— Ninguno (sin perfil genérico)</option>

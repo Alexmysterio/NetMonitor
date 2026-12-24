@@ -198,7 +198,15 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 - [x] **10.4 Historial de avisos paginado**: `GET /notification-deliveries` soporta `page`, `page_size`/`limit`, filtros por canal, estado, evento, texto y rango de fechas; la UI de Canales añade paginación, tamaño de página configurable y filtros.
 - [x] **10.5 Filtros en Dispositivos**: la tabla añade filtros por tipo, etiqueta, monitorización activa/pausada y presencia de perfil SNMP efectivo, además de búsqueda y estado.
 - [x] **10.6 Herencia SNMP y credenciales por tipo**: los tipos de dispositivo tienen perfil SNMP genérico y credenciales genéricas Winbox/Web/SSH (`device_type_credentials`, cifradas y rotables). Los dispositivos sin configuración propia heredan del tipo; se puede elegir explícitamente `Ninguno` para bloquear la herencia. Aplicado a dispositivo, poller, enlaces, SNMP Walk/Inventario, descubrimiento L2 y resolución de accesos.
-- [x] **10.7 Migración y verificación**: migración `011_device_type_inheritance.sql`; `go vet`, `go test`, lint, Vitest y build de frontend.
+    - [x] **10.7 Migración y verificación**: migración `011_device_type_inheritance.sql`; `go vet`, `go test`, lint, Vitest y build de frontend.
+
+---
+
+## 11. Tipos nuevos e iconos SVG personalizados (2026-12-24)
+
+- [x] **11.1 Tipos predefinidos**: `access_point` pasa a llamarse **AP Exterior** con icono de sector direccional; se añaden **AP Interior** (`ap_indoor`, icono wifi doméstico), **PTP** (`ptp`, antena parabólica WiMax) y **Máquina Virtual (VM)** (`vm`).
+- [x] **11.2 Subida manual de SVG**: nuevo endpoint admin `POST /custom-icons` con validación de SVG (tamaño, extensión y bloqueo de scripts/eventos/objetos incrustados); el editor de tipos permite subir un SVG desde disco y actualiza la vista previa en tiempo real. Los iconos se sirven desde `/custom-icons/` con cabeceras de seguridad y volumen persistente en Compose.
+- [x] **11.3 Migración**: `012_device_type_icons.sql` actualiza el tipo AP existente e inserta los tres tipos nuevos como built-in.
 
 ---
 
@@ -217,4 +225,5 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 - 2026-12-23: revisadas las sondas y funciones integradas: los gráficos de servicio usan el valor real con su unidad (CPU y temperatura), los porcentajes se muestran sin decimales, el uptime se muestra formateado sin gráfico ni métricas numéricas (migración 009) y el agente remoto replica el mismo tratamiento.
 - 2026-12-24: corregido el OID de CPU integrado (`hrProcessorLoad` con media de todos los núcleos en lugar del voltaje de 5 V), limpiadas las métricas históricas erróneas de CPU (migración 010) y simplificada la lista de sondas para mostrar solo estado y valor, sin `timeout`, reintentos ni criticidad.
 - 2026-12-24: mejoras de UI y herencia por tipo: popups verdes para recuperaciones, tráfico de enlaces persistente, iconos 3D con visor en tiempo real, historial de avisos paginado con filtros, filtros de tabla en Dispositivos, y perfil SNMP/credenciales genéricas por tipo con herencia y opción `Ninguno` (migración 011).
+- 2026-12-24: nuevos tipos predefinidos AP Exterior (sector direccional), AP Interior, PTP (antena parabólica WiMax) y Máquina Virtual (VM), con subida manual de iconos SVG desde el editor de tipos (migración 012).
 

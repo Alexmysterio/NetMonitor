@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ai-top" x1="13" y1="28" x2="51" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e0f2fe"/>
+      <stop offset=".5" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#0369a1"/>
+    </linearGradient>
+    <linearGradient id="ai-side" x1="12" y1="38" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#075985"/>
+    </linearGradient>
+    <linearGradient id="ai-wave" x1="32" y1="8" x2="32" y2="30" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#0284c7"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="54.5" rx="22" ry="4.6" fill="#0f172a" opacity=".14"/>
+  <path d="M18 18C21.5 13.8 26.4 11.5 32 11.5C37.6 11.5 42.5 13.8 46 18" stroke="url(#ai-wave)" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M22.5 23C25.2 20.4 28.4 19 32 19C35.6 19 38.8 20.4 41.5 23" stroke="#7dd3fc" stroke-width="2.8" stroke-linecap="round" opacity=".9"/>
+  <circle cx="32" cy="27.5" r="2.4" fill="#bae6fd"/>
+  <ellipse cx="32" cy="38" rx="20" ry="10" fill="url(#ai-side)" stroke="#075985" stroke-width="1.5"/>
+  <ellipse cx="32" cy="34.5" rx="20" ry="10" fill="url(#ai-top)" stroke="#0c4a6e" stroke-width="1.5"/>
+  <ellipse cx="32" cy="34.5" rx="12.5" ry="6" fill="#e0f2fe" fill-opacity=".24" stroke="#e0f2fe" stroke-opacity=".65" stroke-width="1.2"/>
+  <circle cx="32" cy="34.5" r="3.4" fill="#f0f9ff" fill-opacity=".75"/>
+  <circle cx="44" cy="39.5" r="1.5" fill="#bbf7d0"/>
+  <circle cx="48" cy="37" r="1.3" fill="#fef08a"/>
+  <path d="M18 41.5C23 45.5 28 47 32 47C36 47 41 45.5 46 41.5" stroke="#7dd3fc" stroke-opacity=".35" stroke-width="1.4" stroke-linecap="round"/>
+</svg>

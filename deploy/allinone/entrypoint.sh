@@ -49,10 +49,11 @@ mkdir -p \
   /app/uploads/map-backgrounds \
   /app/uploads/notification-sounds \
   /app/reports \
-  /app/certs
+  /app/certs \
+  /usr/share/nginx/html/custom-icons
 
 # Los bind mounts del host pueden ser root; aseguramos que el core (usuario
-# netmonitor, sin privilegios) pueda escribir informes, fondos y sonidos.
-chown -R netmonitor:netmonitor /app/uploads /app/reports 2>/dev/null || true
+# netmonitor, sin privilegios) pueda escribir informes, fondos, sonidos e iconos.
+chown -R netmonitor:netmonitor /app/uploads /app/reports /usr/share/nginx/html/custom-icons 2>/dev/null || true
 
 exec /usr/bin/supervisord -c /etc/supervisord.conf

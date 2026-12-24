@@ -35,8 +35,8 @@ COPY deploy/allinone/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \
     && addgroup -S netmonitor \
     && adduser -S -G netmonitor -u 1000 netmonitor \
-    && mkdir -p /app/uploads/map-backgrounds /app/uploads/notification-sounds /app/reports /app/certs \
-    && chown -R netmonitor:netmonitor /app/uploads /app/reports
+    && mkdir -p /app/uploads/map-backgrounds /app/uploads/notification-sounds /app/reports /app/certs /usr/share/nginx/html/custom-icons \
+    && chown -R netmonitor:netmonitor /app/uploads /app/reports /usr/share/nginx/html/custom-icons
 
 EXPOSE 80 1620/udp 5514/udp 8443
 HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=5 \
