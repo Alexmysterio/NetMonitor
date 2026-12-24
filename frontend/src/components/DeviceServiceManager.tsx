@@ -172,11 +172,7 @@ export default function DeviceServiceManager({
               <StatusDot status={service.status} />
               <div className="service-row-main">
                 <b>{serviceLabel(service)} <em className="service-probe-type">{service.probe_type}</em></b>
-                <span>
-                  cada {service.interval_sec}s · reintentos {service.down_retries}/{service.up_retries ?? 1}
-                  {service.is_critical ? ' · crítica' : ''}
-                  {service.is_enabled === false ? ' · pausada' : ''}
-                </span>
+                <span>{service.is_enabled === false ? 'Pausada' : (service.status_text || '—')}</span>
               </div>
               <div className="service-row-value">
                 {serviceValue(service)}

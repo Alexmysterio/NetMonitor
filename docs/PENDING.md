@@ -185,7 +185,7 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 
 - [x] **9.1 OID de CPU incorrecto**: la sonda y función `cpu_usage` usaban `1.3.6.1.4.1.14988.1.1.3.3.0` (`mtxrHlFiveVoltage`, voltaje de 5 V). Ahora usan `HOST-RESOURCES-MIB::hrProcessorLoad` (`1.3.6.1.2.1.25.3.3.1.2`) mediante walk y promedian todos los núcleos (`avg(oid_column(...))`). El poller y el agente permiten sondas SNMP basadas solo en `walks`.
 - [x] **9.2 Limpieza de métricas erróneas de CPU**: migración `010_fix_cpu_probe.sql` elimina las series antiguas de CPU (ticks de uptime/voltaje) que dejaban valores enormes en el gráfico y limpia el último valor hasta el siguiente sondeo.
-- [x] **9.3 Texto de configuración**: se quita `timeout` de la línea resumen de cada sonda para no confundirlo con un error de estado; el tiempo máximo de espera sigue visible y editable en el modal como `Tiempo máximo (ms)`.
+- [x] **9.3 Texto de configuración**: la lista de sondas muestra únicamente su estado (`Operativo`, `Advertencia`, `Caído`, `Pausada`…) y el último valor, sin `timeout`, reintentos ni criticidad para no confundir configuración con estado. Toda la configuración sigue en el modal de edición.
 - [x] **9.4 Tests**: test unitario de la expresión de CPU con media de columnas; verificación completa de backend y frontend.
 
 ---
@@ -203,5 +203,5 @@ Leyenda: `[ ]` pendiente · `[x]` hecho.
 - 2026-12-22: corregido ICMP en la imagen all-in-one: al ejecutar el core como usuario `netmonitor` se perdían las capabilities del contenedor; supervisord lo lanza mediante `setpriv` con `cap_net_raw` ambiental para que ping/traceroute funcionen sin volver a root.
 - 2026-12-23: corregido el inspector de dispositivo para conservar la sonda seleccionada entre refrescos en tiempo real y no volver siempre a la sonda Ping; solo cambia si la sonda seleccionada se elimina o deja de existir.
 - 2026-12-23: revisadas las sondas y funciones integradas: los gráficos de servicio usan el valor real con su unidad (CPU y temperatura), los porcentajes se muestran sin decimales, el uptime se muestra formateado sin gráfico ni métricas numéricas (migración 009) y el agente remoto replica el mismo tratamiento.
-- 2026-12-24: corregido el OID de CPU integrado (`hrProcessorLoad` con media de todos los núcleos en lugar del voltaje de 5 V), limpiadas las métricas históricas erróneas de CPU (migración 010) y aclarado el texto `timeout` de las sondas como `tiempo máx.`.
+- 2026-12-24: corregido el OID de CPU integrado (`hrProcessorLoad` con media de todos los núcleos en lugar del voltaje de 5 V), limpiadas las métricas históricas erróneas de CPU (migración 010) y simplificada la lista de sondas para mostrar solo estado y valor, sin `timeout`, reintentos ni criticidad.
 
